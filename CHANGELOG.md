@@ -7,12 +7,21 @@
 
 ## Unreleased
 
+### Added
+
+- Updating a workspace whose template uses dynamic parameters works like the
+  dashboard: the update goes ahead when the current values are still valid, and
+  a form asks only for missing or invalid ones.
+- The update prompts show the new template version's message.
+
 ### Fixed
 
 - Editors that use an open source Remote - SSH extension find Coder
   workspaces on Windows again when `HOME` is set or the home folder is
   elsewhere, such as a network drive. The SSH config now has one path per
   `Include` line.
+- A failed workspace update shows the server's error detail instead of the HTTP
+  status.
 
 ## [v1.18.5](https://github.com/coder/vscode-coder/releases/tag/v1.18.5) 2026-12-09
 
