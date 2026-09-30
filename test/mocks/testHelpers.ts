@@ -46,6 +46,8 @@ import type {
 	UnidirectionalStream,
 } from "@/websocket/eventStreamConnection";
 import type { OneWayStream } from "@/websocket/oneWayWebSocket";
+
+import type { RequestDef } from "@repo/shared";
 /**
  * Run the rest of the test as the given editor, which is the identity
  * `vscode.env.uriScheme` reports and the extension names its SSH hosts after.
@@ -636,6 +638,28 @@ function createMockWebview(options: vscode.WebviewOptions) {
 		asWebviewUri: (uri: vscode.Uri) => uri,
 	};
 	return { webview, messageEmitter, postedMessages };
+}
+
+/** Sends a request as the webview and resolves with the extension's response. */
+export function sendWebviewRequest<P, R>(
+	hooks: Pick<WebviewPanelTestHooks, "sendFromWebview" | "postedMessages">,
+	def: RequestDef<P, R>,
+	...args: P extends void ? [] : [params: P]
+): Promise<{ success: boolean; data?: R; error?: string }> {
+	const requestId = crypto.randomUUID();
+	hooks.sendFromWebview({ requestId, method: def.method, params: args[0] });
+	return vi.waitFor(
+		() => {
+			const response = hooks.postedMessages.find(
+				(m) => (m as { requestId?: string }).requestId === requestId,
+			);
+			if (!response) {
+				throw new Error(`No response to ${def.method} yet`);
+			}
+			return response as { success: boolean; data?: R; error?: string };
+		},
+		{ timeout: 1000 },
+	);
 }
 
 /** Hooks to drive lifecycle and inspect messages on a mocked WebviewPanel. */
