@@ -1,8 +1,4 @@
 import { isAxiosError } from "axios";
-import * as fs from "node:fs/promises";
-import * as os from "node:os";
-import * as path from "node:path";
-import * as semver from "semver";
 import * as vscode from "vscode";
 
 import {
@@ -15,24 +11,12 @@ import { AuthInterceptor } from "../api/authInterceptor";
 import { CoderApi } from "../api/coderApi";
 import { HttpStatusCode } from "../api/httpStatusCode";
 import { extractAgents } from "../api/models";
-import { version as cliVersion } from "../cli/cliExec";
-import {
-	escapeCommandArg,
-	escapeNotificationLinks,
-	escapeProxyCommandPath,
-	lowercase,
-} from "../common/strings";
 import {
 	CONFIG_CHANGE_DEBOUNCE_MS,
 	watchConfigurationChanges,
 } from "../configWatcher";
 import { raceWithAbort, throwIfAborted } from "../error/abort";
 import { toError } from "../error/normalize";
-import {
-	cliFeatureSet,
-	serverFeatureSet,
-	type ServerFeatureSet,
-} from "../featureSet";
 import { Inbox } from "../inbox";
 import { AuthTelemetry } from "../instrumentation/auth";
 import {
@@ -40,13 +24,7 @@ import {
 	type RemoteSetupTracer,
 } from "../instrumentation/remoteSetup";
 import { OAuthSessionManager } from "../oauth/sessionManager";
-import {
-	type CliAuth,
-	getExpandedUserGlobalFlags,
-	getGlobalShellFlags,
-	getSshFlags,
-	resolveCliAuth,
-} from "../settings/cli";
+import { getExpandedUserGlobalFlags, getSshFlags } from "../settings/cli";
 import { getHeaderCommand } from "../settings/headers";
 import { createStatusBarItem } from "../ui/statusBar";
 import { vscodeProposed } from "../vscode/proposed";
@@ -55,42 +33,17 @@ import { WorkspaceMonitor } from "../workspace/workspaceMonitor";
 import {
 	type AuthorityParts,
 	classifySshHost,
-	hostEditorId,
 	parseRemoteAuthority,
 	sshHostOf,
 } from "./authority";
-import {
-	applySshEnvironment,
-	SESSION_TYPE_ENV,
-	SSH_PROXY_SETTINGS,
-} from "./environment";
+import { applySshEnvironment, SSH_PROXY_SETTINGS } from "./environment";
 import { labelFormatterAuthority } from "./labelFormatter";
 import { migrateAuthToSecretsStorage } from "./migration";
-import {
-	getGitForWindowsSshConfigPath,
-	getSshHomeDir,
-	includeCoderSshConfig,
-	type SshValues,
-	mergeSshConfigValues,
-	parseCoderSshOptions,
-	parseSshConfig,
-	readSshConfig,
-	validateDeploymentSshOptions,
-	writeCoderSshConfig,
-} from "./sshConfig";
 import { getRemoteSshConfigFile, getRemoteSshPath } from "./sshExtension";
 import { applySettingOverrides, buildSshOverrides } from "./sshOverrides";
 import { SshProcessMonitor } from "./sshProcess";
-import {
-	computeSshProperties,
-	resolveSshProperties,
-	SshProxyCommandMissingError,
-	type SshProperties,
-} from "./sshSupport";
-import { createManagedPermissions } from "./windowsAcl";
 import { WorkspaceStateMachine } from "./workspaceStateMachine";
 
-import type { Api } from "coder/site/src/api/api";
 import type {
 	Workspace,
 	WorkspaceAgent,
@@ -106,8 +59,7 @@ import type { PathResolver } from "../storage/pathResolver";
 import type { SecretsManager, SessionAuth } from "../storage/secretsManager";
 import type { ContextManager } from "../vscode/contextManager";
 
-/** Git's home may be an unreachable share; don't stall the connect on it. */
-const GIT_SSH_CONFIG_TIMEOUT_MS = 5_000;
+import type { ConnectionSetup } from "./connectionSetup";
 
 export interface RemoteDetails extends vscode.Disposable {
 	safeHostname: string;
@@ -130,15 +82,6 @@ interface RemoteSetupContext {
 	baseUrl: string;
 	token: string | undefined;
 	disposables: vscode.Disposable[];
-}
-
-interface SshConfigOptions {
-	workspaceClient: Api;
-	parts: AuthorityParts;
-	binaryPath: string;
-	logDir: string;
-	cliAuth: CliAuth;
-	sessionApp: string;
 }
 
 /**
@@ -178,6 +121,7 @@ export class Remote {
 		private readonly serviceContainer: ServiceContainer,
 		private readonly commands: Commands,
 		private readonly extensionContext: vscode.ExtensionContext,
+		private readonly connectionSetup: ConnectionSetup,
 	) {
 		this.logger = serviceContainer.getLogger();
 		this.pathResolver = serviceContainer.getPathResolver();
@@ -323,13 +267,13 @@ export class Remote {
 			this.commands.remoteWorkspaceClient = workspaceClient;
 
 			const binaryPath = await tracer.phase("cli_resolve", () =>
-				this.resolveRemoteBinary(workspaceClient),
+				this.connectionSetup.resolveBinary(workspaceClient),
 			);
 
 			const { serverFeatures, cliAuth, sessionApp } = await tracer.phase(
 				"compatibility_check",
 				() =>
-					this.checkCompatibility({
+					this.connectionSetup.checkCompatibility({
 						workspaceClient,
 						binaryPath,
 						baseUrl,
@@ -413,7 +357,11 @@ export class Remote {
 
 			try {
 				workspace = await tracer.phase("workspace_ready", () =>
-					this.waitForWorkspaceReady(workspace, monitor, stateMachine),
+					this.connectionSetup.waitForWorkspaceReady(
+						workspace,
+						monitor,
+						stateMachine,
+					),
 				);
 			} finally {
 				stateMachine.dispose();
@@ -433,13 +381,16 @@ export class Remote {
 			const logDir = this.pathResolver.getProxyLogPath();
 
 			const computedSshProperties = await tracer.phase("ssh_config_write", () =>
-				this.writeRemoteSshConfig({
+				this.connectionSetup.writeSshConfig({
 					parts: context.parts,
 					workspaceClient,
 					binaryPath,
 					logDir,
 					cliAuth,
 					sessionApp,
+					// -F skips /etc/ssh/ssh_config, so use it only when Remote-SSH does.
+					configFile: getRemoteSshConfigFile(),
+					sshPath: getRemoteSshPath(),
 				}),
 			);
 			const remoteCommand = computedSshProperties.remotecommand;
@@ -609,61 +560,6 @@ export class Remote {
 		}
 	}
 
-	private async waitForWorkspaceReady(
-		workspace: Workspace,
-		monitor: WorkspaceMonitor,
-		stateMachine: WorkspaceStateMachine,
-	): Promise<Workspace> {
-		return vscodeProposed.window.withProgress(
-			{
-				location: vscode.ProgressLocation.Notification,
-				cancellable: false,
-				title: "Connecting to workspace",
-			},
-			async (progress) => {
-				let inProgress = false;
-				let pendingWorkspace: Workspace | null = null;
-
-				return new Promise<Workspace>((resolve, reject) => {
-					const processWorkspace = async (w: Workspace) => {
-						if (inProgress) {
-							// Process one workspace at a time, keeping only the last
-							pendingWorkspace = w;
-							return;
-						}
-
-						inProgress = true;
-						try {
-							pendingWorkspace = null;
-
-							const isReady = await stateMachine.processWorkspace(w, progress);
-							if (isReady) {
-								subscription.dispose();
-								resolve(stateMachine.getWorkspace() ?? w);
-								return;
-							}
-						} catch (error: unknown) {
-							subscription.dispose();
-							reject(toError(error));
-							return;
-						} finally {
-							inProgress = false;
-						}
-
-						if (pendingWorkspace) {
-							void processWorkspace(pendingWorkspace);
-						}
-					};
-
-					void processWorkspace(workspace);
-					const subscription = monitor.onChange.event((w) => {
-						void processWorkspace(w);
-					});
-				});
-			},
-		);
-	}
-
 	private resolveAgent(
 		context: RemoteSetupContext,
 		workspace: Workspace,
@@ -687,18 +583,6 @@ export class Remote {
 		this.commands.workspace = workspace;
 		this.commands.agent = agent;
 		return agent;
-	}
-
-	private async writeRemoteSshConfig(
-		options: SshConfigOptions,
-	): Promise<SshProperties> {
-		try {
-			this.logger.info("Updating SSH config...");
-			return await this.updateSSHConfig(options);
-		} catch (error) {
-			this.logger.warn("Failed to configure SSH", error);
-			throw error;
-		}
 	}
 
 	private showSessionExpiredDialog(context: RemoteSetupContext) {
@@ -737,67 +621,6 @@ export class Remote {
 		// User cancelled or login failed
 		await this.closeRemote();
 		return undefined;
-	}
-
-	private async resolveRemoteBinary(workspaceClient: Api): Promise<string> {
-		if (
-			this.extensionContext.extensionMode === vscode.ExtensionMode.Production
-		) {
-			return this.cliManager.fetchBinary(workspaceClient);
-		}
-		// Dev override: use a custom binary at /tmp/coder if it exists.
-		try {
-			const binaryPath = path.join(os.tmpdir(), "coder");
-			await fs.stat(binaryPath);
-			return binaryPath;
-		} catch {
-			return this.cliManager.fetchBinary(workspaceClient);
-		}
-	}
-
-	/**
-	 * Resolve server and CLI capabilities independently, disabling optional CLI
-	 * features when its version can't be read.
-	 */
-	private async checkCompatibility(options: {
-		workspaceClient: Api;
-		binaryPath: string;
-		baseUrl: string;
-		safeHostname: string;
-	}): Promise<{
-		serverFeatures: ServerFeatureSet;
-		cliAuth: CliAuth;
-		sessionApp: string;
-	}> {
-		const { workspaceClient, binaryPath, baseUrl, safeHostname } = options;
-		const buildInfo = await workspaceClient.getBuildInfo();
-		const serverVersion = semver.parse(buildInfo.version);
-
-		let parsedCliVersion: semver.SemVer | null;
-		try {
-			parsedCliVersion = semver.parse(await cliVersion(binaryPath));
-		} catch {
-			parsedCliVersion = null;
-		}
-		const cliFeatures = cliFeatureSet(parsedCliVersion);
-		const serverFeatures = serverFeatureSet(serverVersion);
-		// Report schemes verbatim; normalization and editor families belong to the server.
-		const sessionApp =
-			cliFeatures.customSessionAppNames && serverFeatures.customSessionAppNames
-				? vscode.env.uriScheme || "vscode"
-				: "vscode";
-		const configDir = this.pathResolver.getGlobalConfigDir(safeHostname);
-		const cliAuth = resolveCliAuth(
-			vscode.workspace.getConfiguration(),
-			cliFeatures,
-			baseUrl,
-			configDir,
-		);
-		return {
-			serverFeatures,
-			cliAuth,
-			sessionApp,
-		};
 	}
 
 	/**
@@ -890,194 +713,6 @@ export class Remote {
 		} finally {
 			client.dispose();
 		}
-	}
-
-	/**
-	 * Returns the --log-dir argument for the ProxyCommand after making sure it
-	 * has been created.
-	 */
-	private async getLogArgs(logDir: string): Promise<string[]> {
-		await fs.mkdir(logDir, { recursive: true });
-		this.logger.info("SSH proxy diagnostics are being written to", logDir);
-		return ["--log-dir", escapeProxyCommandPath(logDir), "-v"];
-	}
-
-	// updateSSHConfig updates the SSH configuration with a wildcard that handles
-	// all Coder entries.
-	private async updateSSHConfig({
-		workspaceClient,
-		parts,
-		binaryPath,
-		logDir,
-		cliAuth,
-		sessionApp,
-	}: SshConfigOptions): Promise<SshProperties> {
-		// Taken from the authority, so a legacy host keeps working.
-		const { hostPrefix, safeHostname, sshHost } = parts;
-		// -F skips /etc/ssh/ssh_config, so use it only when Remote-SSH does.
-		const configFile = getRemoteSshConfigFile();
-		// The user's config gains one shared include.
-		const userConfigPath =
-			configFile ?? path.join(getSshHomeDir(), ".ssh", "config");
-		// The CLI writes its block to the user's config, so read it from there.
-		const configSshOptions = parseCoderSshOptions(
-			await readSshConfig(userConfigPath),
-		);
-
-		const userConfigSsh = vscode.workspace
-			.getConfiguration("coder")
-			.get<string[]>("sshConfig", []);
-		const userConfig = parseSshConfig(userConfigSsh);
-
-		let deploymentSshConfig = {};
-		try {
-			const deploymentConfig = await workspaceClient.getDeploymentSSHConfig();
-			const { options, ignored } = validateDeploymentSshOptions(
-				deploymentConfig.ssh_config_options,
-			);
-			deploymentSshConfig = options;
-			if (ignored.length > 0) {
-				this.logger.warn("Ignoring deployment SSH options", ignored);
-				this.warnIgnoredSshOptions(safeHostname, ignored);
-			}
-		} catch (error) {
-			if (!isAxiosError(error)) {
-				throw error;
-			}
-			switch (error.response?.status) {
-				case HttpStatusCode.NOT_FOUND: {
-					// Deployment does not support overriding ssh config yet. Likely an
-					// older version, just use the default.
-					break;
-				}
-				default:
-					throw error;
-			}
-		}
-
-		const pinnedSshValues = {
-			ProxyCommand: buildSshProxyCommand({
-				pathResolver: this.pathResolver,
-				binaryPath,
-				cliAuth,
-				logArgs: await this.getLogArgs(logDir),
-				sessionApp,
-				hostPrefix,
-			}),
-			StrictHostKeyChecking: "no",
-			UserKnownHostsFile: "/dev/null",
-			PermitLocalCommand: "no",
-		};
-
-		// Merge SSH config from three sources (highest to lowest priority):
-		// 1. User's VS Code coder.sshConfig setting
-		// 2. coder config-ssh --ssh-option flags from the CLI block
-		// 3. Deployment SSH config from the coderd API, with the pinned values over it
-		// Only 3 is allow listed; 1 and 2 are the user's own options.
-		const sshConfigOverrides = mergeSshConfigValues(
-			mergeSshConfigValues(
-				mergeSshConfigValues(deploymentSshConfig, pinnedSshValues),
-				configSshOptions,
-			),
-			userConfig,
-		);
-
-		const sshValues: SshValues = {
-			Host: hostPrefix + `*`,
-			...pinnedSshValues,
-			ConnectTimeout: "0",
-			LogLevel: "ERROR",
-			ServerAliveInterval: "10",
-			ServerAliveCountMax: "3",
-			SendEnv: SESSION_TYPE_ENV,
-		};
-
-		// One file per (host prefix, deployment). Write it before including it,
-		// so the include never dangles.
-		const coderConfigText = await writeCoderSshConfig(
-			{
-				path: this.pathResolver.getSshConfigPath(
-					safeHostname,
-					hostEditorId(sshHost),
-				),
-				permissions: createManagedPermissions(),
-			},
-			{ values: sshValues, overrides: sshConfigOverrides },
-			this.logger,
-		);
-		const include = { dir: this.pathResolver.getSshConfigDir(), safeHostname };
-		const userConfigText = await includeCoderSshConfig(
-			userConfigPath,
-			include,
-			this.logger,
-		);
-		// Without -F, Git for Windows ssh reads its own home's config. When that
-		// is the profile's config, the include is already there: no write.
-		const gitConfigPath = getGitForWindowsSshConfigPath();
-		if (!configFile && gitConfigPath) {
-			try {
-				await raceWithAbort(
-					includeCoderSshConfig(gitConfigPath, include, this.logger),
-					AbortSignal.timeout(GIT_SSH_CONFIG_TIMEOUT_MS),
-				);
-			} catch (error) {
-				this.logger.warn(
-					`Failed to include the Coder SSH config in ${gitConfigPath}, so Git for Windows ssh will not find Coder hosts`,
-					error,
-				);
-			}
-		}
-
-		try {
-			return await resolveSshProperties(
-				getRemoteSshPath(),
-				parts.sshHost,
-				configFile,
-			);
-		} catch (error) {
-			if (error instanceof SshProxyCommandMissingError) {
-				this.warnCoderSshConfigNotRead(include.dir, error.configFiles);
-			}
-			this.logger.warn("ssh -G failed, parsing the SSH config instead", error);
-			return computeSshProperties(
-				parts.sshHost,
-				`${coderConfigText}\n${userConfigText}`,
-			);
-		}
-	}
-
-	/** Remote-SSH's ssh ran but missed the include, so the connection will fail. */
-	private warnCoderSshConfigNotRead(
-		includeDir: string,
-		configFiles: string[],
-	): void {
-		const read = configFiles.join(", ") || "no SSH config";
-		void vscode.window.showWarningMessage(
-			escapeNotificationLinks(
-				`Remote-SSH's ssh did not read the Coder SSH config in ${includeDir}, so it cannot reach Coder workspaces. It read ${read}. Check which ssh Remote-SSH uses and its home directory.`,
-			),
-		);
-	}
-
-	/** Stays hidden while every ignored option was already dismissed. */
-	private warnIgnoredSshOptions(safeHostname: string, ignored: string[]): void {
-		const memento = this.serviceContainer.getMementoManager();
-		const dismissed = new Set(memento.getDismissedSshOptions(safeHostname));
-		const keys = ignored.map(lowercase);
-		if (keys.every((key) => dismissed.has(key))) {
-			return;
-		}
-		const dontShow = "Don't Show Again";
-		void vscode.window
-			.showWarningMessage(
-				`Ignored SSH options from the Coder deployment that could expose your machine: ${ignored.join(", ")}. To use them, add them to the "coder.sshConfig" setting.`,
-				dontShow,
-			)
-			.then((choice) =>
-				choice === dontShow
-					? memento.addDismissedSshOptions(safeHostname, keys)
-					: undefined,
-			);
 	}
 
 	private watchSettings(
@@ -1195,34 +830,4 @@ export class Remote {
 			},
 		});
 	}
-}
-
-interface ProxyCommandOptions {
-	pathResolver: PathResolver;
-	binaryPath: string;
-	cliAuth: CliAuth;
-	logArgs: string[];
-	sessionApp: string;
-	hostPrefix: string;
-}
-
-/** SSH ProxyCommand using wildcard workspace hosts. */
-export function buildSshProxyCommand(options: ProxyCommandOptions): string {
-	// Make sure to update the `coder.sshFlags` description if we add more internal flags here!
-	const internalFlags = [
-		"--stdio",
-		`--usage-app=${escapeCommandArg(options.sessionApp)}`,
-		"--network-info-dir",
-		escapeProxyCommandPath(options.pathResolver.getNetworkInfoPath()),
-		...options.logArgs,
-		"--ssh-host-prefix",
-		options.hostPrefix,
-		"%h",
-	];
-	// User SSH flags are included first; internally-managed flags
-	// are appended last so they take precedence.
-	const configs = vscode.workspace.getConfiguration();
-	const userSshFlags = getSshFlags(configs);
-	const globalFlags = getGlobalShellFlags(configs, options.cliAuth);
-	return `${escapeProxyCommandPath(options.binaryPath)} ${globalFlags.join(" ")} ssh ${[...userSshFlags, ...internalFlags].join(" ")}`;
 }
