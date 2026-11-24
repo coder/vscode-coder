@@ -7,6 +7,10 @@
 
 ## Unreleased
 
+### Added
+
+- The extension is now enabled by default in the VS Code Agents window.
+
 ### Fixed
 
 - Editors that use an open source Remote - SSH extension find Coder
