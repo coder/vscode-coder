@@ -84,6 +84,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     environment: release-approval
+    # Fetch tags, allocate the next version, and create its ref under one cross-version lock.
+    concurrency:
+      group: release-tag-allocation
+      queue: max
     permissions:
       contents: read
       id-token: write # Cloud KMS signs the App's JWT
@@ -102,14 +106,17 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           COMMIT: ${{ inputs.commit }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$*"; exit 1; }
 
-          # A re-run finds the tag that the first attempt created.
-          if existing="$(git rev-parse --verify --quiet "refs/tags/$VERSION^{commit}")"; then
+          message="Release $VERSION (prerelease=$PRERELEASE)"
+          if git show-ref --verify --quiet "refs/tags/$VERSION"; then
+            existing="$(git rev-parse "refs/tags/$VERSION^{commit}")"
             [[ "$existing" == "$COMMIT" ]] || fail "Tag $VERSION already exists at $existing, not at $COMMIT."
-            echo "Tag $VERSION already exists at $COMMIT."
+            annotation="$(git tag --list "$VERSION" --format='%(objecttype) %(contents)')"
+            [[ "$annotation" == "tag $message" ]] || fail "Tag $VERSION does not record the requested release channel (prerelease=$PRERELEASE)."
             echo "create=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -124,6 +131,7 @@ jobs:
             printf '%s\n' "$latest" "$VERSION" | sort -V -C || fail "$VERSION is not newer than $latest, the latest release."
           fi
 
+          echo "message=$message" >> "$GITHUB_OUTPUT"
           echo "create=true" >> "$GITHUB_OUTPUT"
 
       # The App can also write to other repositories, so the token is asked for this one only.
@@ -146,12 +154,13 @@ jobs:
         if: steps.check.outputs.create == 'true'
         env:
           GH_TOKEN: ${{ steps.app_token.outputs.token }}
+          MESSAGE: ${{ steps.check.outputs.message }}
           VERSION: ${{ inputs.version }}
           COMMIT: ${{ inputs.commit }}
         run: |
           set -euo pipefail
           tag_object="$(gh api "repos/$GITHUB_REPOSITORY/git/tags" \
-            -f tag="$VERSION" -f message="Release $VERSION" -f object="$COMMIT" -f type=commit \
+            -f tag="$VERSION" -f message="$MESSAGE" -f object="$COMMIT" -f type=commit \
             --jq .sha)"
           gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$VERSION" -f sha="$tag_object" >/dev/null
           echo "Created tag $VERSION at $COMMIT."

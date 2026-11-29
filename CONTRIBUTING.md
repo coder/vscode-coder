@@ -119,3 +119,12 @@ Versions only go up, and every release (pre-release or stable) gets its own tag
 pre-release can come from any branch of this repository, so its approver also
 reviews what the branch adds on top of `main`. The workflow itself always runs
 on `main`.
+
+Tag allocation is serialized across versions. If a higher version is tagged
+first, a pending lower version cannot claim a new tag. To retry a tagged
+release, use the same version, commit, and `prerelease` setting. The workflow
+checks the channel recorded in the tag annotation. Older tags without that
+record cannot be redispatched; use a newer version and commit instead.
+
+To test the release guards locally without publishing, run
+`python3 test/release-tags.py` (requires PyYAML, Bash, Git, jq, and GNU sort).
