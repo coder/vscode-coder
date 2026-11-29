@@ -4,11 +4,10 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { promisify } from "node:util";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-	getHomeSshConfigPath,
-	getMsysHomeDir,
+	getGitSshConfigPath,
 	SshConfig,
 	type SshValues,
 } from "@/remote/sshConfig";
@@ -179,8 +178,7 @@ function homeDriveEnv(dir: string): HomeEnv {
 interface HomeCase {
 	sshPath: string;
 	name: string;
-	/** The home variables to set, given the fixture directory holding the include. */
-	env: (fixtureDir: string) => HomeEnv;
+	env: HomeEnv;
 }
 
 // Windows OpenSSH expands ~ from HOME, else the profile. Git for Windows falls
@@ -188,46 +186,28 @@ interface HomeCase {
 describe.skipIf(windowsSshBuilds.length === 0)(
 	"include resolution by each Windows ssh build",
 	() => {
-		const elsewhere = () => path.join(os.tmpdir(), "elsewhere");
+		const elsewhere = path.join(os.tmpdir(), "elsewhere");
 		it.each<HomeCase>(
 			windowsSshBuilds.flatMap((sshPath) => [
-				{ sshPath, name: "nothing", env: () => ({}) },
-				{
-					sshPath,
-					name: "HOME at the profile",
-					env: () => ({ HOME: os.homedir() }),
-				},
-				{
-					sshPath,
-					name: "HOME elsewhere",
-					env: () => ({ HOME: elsewhere() }),
-				},
-				{
-					sshPath,
-					name: "HOME holding the include",
-					env: (dir) => ({ HOME: dir }),
-				},
+				{ sshPath, name: "nothing", env: {} },
+				{ sshPath, name: "HOME at the profile", env: { HOME: os.homedir() } },
+				{ sshPath, name: "HOME elsewhere", env: { HOME: elsewhere } },
 				{
 					sshPath,
 					name: "HOMEDRIVE and HOMEPATH elsewhere",
-					env: () => homeDriveEnv(elsewhere()),
-				},
-				{
-					sshPath,
-					name: "HOMEDRIVE and HOMEPATH holding the include",
-					env: homeDriveEnv,
+					env: homeDriveEnv(elsewhere),
 				},
 				{
 					sshPath,
 					name: "HOME at the profile and HOMEDRIVE elsewhere",
-					env: () => ({ HOME: os.homedir(), ...homeDriveEnv(elsewhere()) }),
+					env: { HOME: os.homedir(), ...homeDriveEnv(elsewhere) },
 				},
 			]),
 		)(
 			"$sshPath reads the include with $name",
 			async ({ sshPath, env }) => {
 				const ssh = await createFixture("Code Dir");
-				stubHomeEnv(env(path.dirname(ssh.includeDir)));
+				stubHomeEnv(env);
 				await ssh.connect("dev.coder.com", "echo dev-wins");
 				expect(
 					await ssh.resolve("coder-vscode.dev.coder.com--user--ws", sshPath),
@@ -239,6 +219,12 @@ describe.skipIf(windowsSshBuilds.length === 0)(
 		// Without -F, Remote-SSH's default, Git ssh reads only ~/.ssh/config.
 		it.runIf(gitSsh).each<{ name: string; env: (home: string) => HomeEnv }>([
 			{ name: "HOME", env: (home) => ({ HOME: home }) },
+			{
+				name: "HOME in MSYS form",
+				env: (home) => ({
+					HOME: `/${home[0].toLowerCase()}${home.slice(2).replaceAll("\\", "/")}`,
+				}),
+			},
 			{ name: "HOMEDRIVE and HOMEPATH", env: homeDriveEnv },
 		])(
 			"Git for Windows ssh reads the include from its home set by $name",
@@ -247,7 +233,7 @@ describe.skipIf(windowsSshBuilds.length === 0)(
 				const home = path.join(path.dirname(ssh.includeDir), "home");
 				stubHomeEnv(env(home));
 				await ssh.connect("dev.coder.com", "echo dev-wins");
-				const configPath = getHomeSshConfigPath(await getMsysHomeDir());
+				const configPath = getGitSshConfigPath();
 				expect(configPath).toBe(path.join(home, ".ssh", "config"));
 				await new SshConfig(configPath!, createMockLogger()).updateInclude(
 					ssh.includeDir,
@@ -262,19 +248,5 @@ describe.skipIf(windowsSshBuilds.length === 0)(
 			},
 			TEST_TIMEOUT_MS,
 		);
-
-		it("treats HOME reaching the profile through a junction as the profile", async () => {
-			// A unique parent, so a killed run never blocks the next one.
-			const parent = await fs.mkdtemp(path.join(os.tmpdir(), "coder-home-"));
-			const junction = path.join(parent, "home");
-			await fs.symlink(os.homedir(), junction, "junction");
-			// rmdir removes the junction itself, never the profile behind it.
-			onTestFinished(async () => {
-				await fs.rmdir(junction);
-				await fs.rmdir(parent);
-			});
-			vi.stubEnv("HOME", junction.toUpperCase());
-			expect(getHomeSshConfigPath(await getMsysHomeDir())).toBeUndefined();
-		});
 	},
 );

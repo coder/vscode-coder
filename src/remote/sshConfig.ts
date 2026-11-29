@@ -2,7 +2,6 @@ import {
 	mkdir,
 	readFile,
 	readdir,
-	realpath,
 	rename,
 	stat,
 	unlink,
@@ -85,6 +84,9 @@ const DRIVE_OR_UNC_PATH_REGEX = /^([a-z]:[\\/]|[\\/]{2}[^\\/])/i;
 /** The drive of a forward-slashed Windows path, such as `C:/`. */
 const DRIVE_PREFIX_REGEX = /^([a-z]):\//i;
 
+/** The drive of an MSYS path, such as `/h` or `/h/dir`. */
+const MSYS_DRIVE_REGEX = /^\/([a-z])(?=\/|$)/i;
+
 interface BlockMarkers {
 	start: string;
 	end: string;
@@ -109,45 +111,27 @@ const INCLUDE_MARKERS: BlockMarkers = {
 };
 
 /**
- * The home Git for Windows ssh expands `~` from and reads `.ssh/config` in:
- * `HOME`, else `HOMEDRIVE` and `HOMEPATH`, which a domain home folder sets,
- * else the profile. This is the `env` scheme of its `db_home` default. The
- * profile under another spelling is the profile; off Windows, `os.homedir()`.
+ * The config Git for Windows ssh reads without `-F` when its home is set by
+ * the environment: `HOME`, else `HOMEDRIVE` and `HOMEPATH`, which a domain
+ * home folder sets (the `env` scheme of its `db_home` default). An MSYS `HOME`
+ * like `/h` is `H:\`, where Git mounts drives. Undefined when Git falls back to
+ * the profile, off Windows, and for MSYS homes like `/home/jane` under Git's
+ * install directory. May be the profile's config under another spelling.
  */
-export async function getMsysHomeDir(): Promise<string> {
+export function getGitSshConfigPath(): string | undefined {
 	const { HOME, HOMEDRIVE, HOMEPATH } = process.env;
 	const home =
 		HOME || (HOMEDRIVE && HOMEPATH ? HOMEDRIVE + HOMEPATH : undefined);
-	const profile = os.homedir();
 	if (process.platform !== "win32" || !home) {
-		return profile;
-	}
-	const key = (dir: string) => path.resolve(dir).toLowerCase();
-	if (key(home) === key(profile)) {
-		return profile;
-	}
-	// The real path sees through 8.3 names, junctions and subst drives.
-	const realKey = (dir: string) => realpath(dir).then(key, () => key(dir));
-	const [realHome, realProfile] = await Promise.all([
-		realKey(home),
-		realKey(profile),
-	]);
-	return realHome === realProfile ? profile : home;
-}
-
-/**
- * The config Git for Windows ssh reads without `-F`, given its home from
- * `getMsysHomeDir`. Undefined for the profile, which is already included, and
- * for MSYS homes like `/c/home`, which only MSYS can map to a Windows path.
- */
-export function getHomeSshConfigPath(sshHomeDir: string): string | undefined {
-	if (
-		sshHomeDir === os.homedir() ||
-		!DRIVE_OR_UNC_PATH_REGEX.test(sshHomeDir)
-	) {
 		return undefined;
 	}
-	return path.join(sshHomeDir, ".ssh", "config");
+	const windowsHome = home.replace(
+		MSYS_DRIVE_REGEX,
+		(_, drive: string) => `${drive.toUpperCase()}:\\`,
+	);
+	return DRIVE_OR_UNC_PATH_REGEX.test(windowsHome)
+		? path.win32.join(windowsHome, ".ssh", "config")
+		: undefined;
 }
 
 /** `C:/Users/...` as MSYS builds such as Git for Windows spell it: `/c/Users/...`. */
