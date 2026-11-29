@@ -21,6 +21,12 @@
 - Workspaces with many agents no longer scan the whole agent list for each tree row.
 - Agent chat badges survive a temporarily empty workspace list without extra chat lookups. Use **Refresh Workspaces** to check for chat changes.
 - **Refresh Workspaces** resumes live updates, such as agent metadata, that stopped after an unrecoverable connection error, once access is restored.
+- On Windows, workspaces connect again with Git for Windows ssh when your home
+  folder is a network drive such as `H:\` and `HOME` is not set.
+- On Windows, workspaces connect with Windows OpenSSH 7.x, such as the one built
+  into Windows Server 2019, when `HOME` points somewhere other than your user
+  profile, and with every Windows OpenSSH version when `HOME` contains
+  non-ASCII characters.
 
 ## [v1.18.3](https://github.com/coder/vscode-coder/releases/tag/v1.18.3) 2026-11-25
 
