@@ -193,6 +193,58 @@ describe("WorkspaceStore", () => {
 		]);
 	});
 
+	interface ReconnectCase {
+		name: string;
+		act: (h: Store) => Promise<void>;
+		lists: number;
+		reconnects: number;
+	}
+	it.each<ReconnectCase>([
+		{
+			name: "a visible refresh",
+			act: (h) => h.store.refresh(),
+			lists: 2,
+			reconnects: 1,
+		},
+		{
+			name: "a hidden refresh",
+			act: async (h) => {
+				await h.store.setVisible(false);
+				await h.store.refresh();
+			},
+			lists: 1,
+			reconnects: 0,
+		},
+		{
+			name: "a poll",
+			act: async () => {
+				await vi.advanceTimersByTimeAsync(30_000);
+			},
+			lists: 2,
+			reconnects: 0,
+		},
+		{
+			name: "a filter switch",
+			act: (h) => h.store.setFilter("shared"),
+			lists: 2,
+			reconnects: 0,
+		},
+	])(
+		"reconnects disconnected sockets $reconnects time(s) on $name",
+		async ({ act, lists, reconnects }) => {
+			vi.useFakeTimers();
+			onTestFinished(() => {
+				vi.useRealTimers();
+			});
+			const h = await shown();
+			await act(h);
+			expect(h.client.getWorkspaces).toHaveBeenCalledTimes(lists);
+			expect(h.client.reconnectDisconnectedSockets).toHaveBeenCalledTimes(
+				reconnects,
+			);
+		},
+	);
+
 	it("lists the filter the webview selected, ignoring ones it does not offer", async () => {
 		const h = await shown();
 		await h.store.setFilter("all");

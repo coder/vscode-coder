@@ -275,6 +275,28 @@ export class CoderApi extends Api implements vscode.Disposable {
 	};
 
 	/**
+	 * Reconnect sockets left DISCONNECTED by an unrecoverable error, which only
+	 * an explicit reconnect() resumes. Sockets in any other state recover on
+	 * their own.
+	 */
+	reconnectDisconnectedSockets(): void {
+		if (!this.getHost()) {
+			return;
+		}
+		const disconnected = [...this.reconnectingSockets].filter(
+			(socket) => socket.state === ConnectionState.DISCONNECTED,
+		);
+		if (disconnected.length) {
+			this.output.debug(
+				`Reconnecting ${disconnected.length}/${this.reconnectingSockets.size} disconnected socket(s)`,
+			);
+			for (const socket of disconnected) {
+				socket.reconnect();
+			}
+		}
+	}
+
+	/**
 	 * Cancel pending requests and permanently dispose all WebSocket connections.
 	 * This clears handlers and prevents reconnection.
 	 */
@@ -301,20 +323,7 @@ export class CoderApi extends Api implements vscode.Disposable {
 		}));
 		return watchConfigurationChanges(
 			settings,
-			() => {
-				const socketsToReconnect = [...this.reconnectingSockets].filter(
-					(socket) => socket.state === ConnectionState.DISCONNECTED,
-				);
-				if (socketsToReconnect.length) {
-					this.output.debug(
-						`Configuration changed, ${socketsToReconnect.length}/${this.reconnectingSockets.size} socket(s) in DISCONNECTED state`,
-					);
-					for (const socket of socketsToReconnect) {
-						this.output.debug(`Reconnecting WebSocket: ${socket.url}`);
-						socket.reconnect();
-					}
-				}
-			},
+			() => this.reconnectDisconnectedSockets(),
 			{ debounceMs: CONFIG_CHANGE_DEBOUNCE_MS },
 		);
 	}

@@ -1060,6 +1060,46 @@ describe("CoderApi", () => {
 		});
 	});
 
+	interface DisconnectedSocketCase {
+		name: string;
+		act: (sockets: MockWebSocket[]) => void;
+		opened: number;
+	}
+
+	it.each<DisconnectedSocketCase>([
+		{
+			name: "a socket disconnected by an unrecoverable close",
+			act: (sockets) =>
+				sockets.at(-1)?.fireClose({
+					code: WebSocketCloseCode.PROTOCOL_ERROR,
+					reason: "Protocol error",
+				}),
+			opened: 2,
+		},
+		{ name: "a connected socket", act: () => undefined, opened: 1 },
+		{
+			name: "a socket disconnected by signing out",
+			act: () => api.setHost(""),
+			opened: 1,
+		},
+	])(
+		"reconnectDisconnectedSockets opens $opened socket(s) for $name",
+		async ({ act, opened }) => {
+			const tick = () => new Promise((resolve) => setImmediate(resolve));
+			const { sockets } = setupAutoOpeningWebSocket();
+			api = createApi(CODER_URL, AXIOS_TOKEN);
+			await api.watchAgentMetadata(AGENT_ID);
+			await tick();
+			act(sockets);
+			await tick();
+
+			api.reconnectDisconnectedSockets();
+			await tick();
+
+			expect(sockets).toHaveLength(opened);
+		},
+	);
+
 	describe("Configuration Change Reconnection", () => {
 		const tick = () => new Promise((resolve) => setImmediate(resolve));
 
