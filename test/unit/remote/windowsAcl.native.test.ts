@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it, onTestFinished } from "vitest";
 
-import { SshConfig, type SshValues } from "@/remote/sshConfig";
+import { type SshValues, writeCoderSshConfig } from "@/remote/sshConfig";
 import { system32, WINDOWS_ACL } from "@/remote/windowsAcl";
 
 import { createMockLogger } from "../../mocks/testHelpers";
@@ -53,7 +53,7 @@ describe.runIf(process.platform === "win32")(
 					stderr: expect.stringContaining("Bad owner or permissions"),
 				});
 
-				await managed(current, logger).update(sshValues(host, "repaired"));
+				await writeManaged(current, sshValues(host, "repaired"), logger);
 
 				expect(await resolve(userConfig, host)).toContain(
 					"proxycommand repaired",
@@ -75,7 +75,7 @@ describe.runIf(process.platform === "win32")(
 				expect(await savedAcl(directory)).toBe(repaired);
 
 				// Reconnecting still rewrites the file the repair locked down.
-				await managed(current, logger).update(sshValues(host, "rewritten"));
+				await writeManaged(current, sshValues(host, "rewritten"), logger);
 				expect(await resolve(userConfig, host)).toContain(
 					"proxycommand rewritten",
 				);
@@ -123,7 +123,7 @@ describe.runIf(process.platform === "win32")(
 				const before = await Promise.all(watched.map(savedAcl));
 
 				await expect(
-					managed(current, logger).update(sshValues("coder-unsafe", "unsafe")),
+					writeManaged(current, sshValues("coder-unsafe", "unsafe"), logger),
 				).rejects.toThrow();
 
 				expect(await Promise.all(watched.map(savedAcl))).toEqual(before);
@@ -166,8 +166,12 @@ describe.runIf(process.platform === "win32")(
 	},
 );
 
-const managed = (filePath: string, logger: Logger) =>
-	new SshConfig(filePath, logger, undefined, WINDOWS_ACL);
+const writeManaged = (filePath: string, values: SshValues, logger: Logger) =>
+	writeCoderSshConfig(
+		{ path: filePath, permissions: WINDOWS_ACL },
+		{ values },
+		logger,
+	);
 
 async function nativeFixture() {
 	const root = await fs.mkdtemp(path.join(os.tmpdir(), "coder acl é space-"));

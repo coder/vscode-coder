@@ -7,9 +7,10 @@ import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
-	getGitSshConfigPath,
-	SshConfig,
+	getGitForWindowsSshConfigPath,
+	includeCoderSshConfig,
 	type SshValues,
+	writeCoderSshConfig,
 } from "@/remote/sshConfig";
 
 import { createMockLogger } from "../../mocks/testHelpers";
@@ -60,14 +61,16 @@ async function createFixture(includeDirName: string) {
 		includeDir,
 		/** What the extension does on connect: write our file, then include it. */
 		async connect(hostname: string, proxyCommand: string, editor = "vscode") {
-			const coderConfig = new SshConfig(
-				path.join(includeDir, `${editor}--${hostname}.conf`),
+			await writeCoderSshConfig(
+				{ path: path.join(includeDir, `${editor}--${hostname}.conf`) },
+				{ values: sshValues(hostname, proxyCommand, editor) },
 				logger,
 			);
-			await coderConfig.update(sshValues(hostname, proxyCommand, editor));
-			const userConfig = new SshConfig(userConfigPath, logger);
-			await userConfig.load();
-			await userConfig.updateInclude(includeDir, hostname);
+			await includeCoderSshConfig(
+				userConfigPath,
+				{ dir: includeDir, safeHostname: hostname },
+				logger,
+			);
 		},
 		async seedUserConfig(contents: string) {
 			await fs.writeFile(userConfigPath, contents);
@@ -233,11 +236,12 @@ describe.skipIf(windowsSshBuilds.length === 0)(
 				const home = path.join(path.dirname(ssh.includeDir), "home");
 				stubHomeEnv(env(home));
 				await ssh.connect("dev.coder.com", "echo dev-wins");
-				const configPath = getGitSshConfigPath();
+				const configPath = getGitForWindowsSshConfigPath();
 				expect(configPath).toBe(path.join(home, ".ssh", "config"));
-				await new SshConfig(configPath!, createMockLogger()).updateInclude(
-					ssh.includeDir,
-					"dev.coder.com",
+				await includeCoderSshConfig(
+					configPath!,
+					{ dir: ssh.includeDir, safeHostname: "dev.coder.com" },
+					createMockLogger(),
 				);
 				const { stdout } = await run(
 					gitSsh!,
