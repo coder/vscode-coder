@@ -61,8 +61,12 @@ OpenSSH (before 8.0 it reads no other absolute spelling) and `/c/...` for Git
 for Windows ssh. Each build skips the spelling it cannot match. Without `-F`,
 Git for Windows ssh reads `.ssh/config` in its own home: `HOME`, else
 `HOMEDRIVE` and `HOMEPATH`, which a domain home folder sets, else the profile.
-That file gains the include block too. A `%` in the path is written as the glob `?`, since OpenSSH
-9.9 and later expand `%` tokens in `Include` and older versions don't.
+That file gains the include block too.
+
+The extension writes a `%` left in the include path as `?` because OpenSSH
+9.9 and later expand `%` tokens in `Include` and older versions don't. The
+`?` matches any single character, so the include can also match a sibling
+directory. Prefer a data directory without `%` when you need an exact match.
 
 Each generated file contains only its own editor's host entries for one
 deployment, with keys sorted. The extension rewrites the whole file on every
