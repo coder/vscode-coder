@@ -96,13 +96,15 @@ team other than them approves it. Nobody pushes release tags; only the release
 workflow can create them, after the approval.
 
 1. Check that the changelog lists all the important changes.
-2. Update the package.json version and add a version heading to the changelog,
-   and merge that to `main`.
+2. Update the package.json version and add a version heading to the changelog
+   on the branch to release. For a stable release, merge it to `main` first.
 3. Run the [Release workflow](https://github.com/coder/vscode-coder/actions/workflows/release.yaml) on `main`
    (Actions → Release → Run workflow) with:
    - `version`: `v<version>` (e.g. `v1.19.0`), matching package.json at the
      commit.
-   - `commit`: the full SHA of the commit on `main` to release.
+   - `commit`: the full SHA of the commit to release. It must be on `main`,
+     except for a pre-release, which can come from any branch of this
+     repository.
    - `prerelease`: checked for a pre-release (published with `--pre-release`).
 
    From the command line:
@@ -117,5 +119,11 @@ workflow can create them, after the approval.
    VS Code Marketplace and Open VSX, and creates a draft GitHub release.
 5. Update the draft release with the changelog contents and publish it.
 
-Versions only go up, every release (pre-release or stable) gets its own tag
-`v<version>` and its own commit, and only commits on `main` can be released.
+For a pre-release off `main`, the approver also reviews the branch changes.
+The workflow allocates one tag at a time: each new version must be higher
+than the last and use a commit that has not been released. To retry, use the
+same version, commit, and `prerelease` setting. Tags created before the
+workflow recorded the channel cannot be retried by a new dispatch.
+
+`pnpm test` covers the release checks in `test/unit/releaseWorkflow.test.ts`.
+It needs Bash, Git, jq, and yq v4, and skips the suite on Windows.
