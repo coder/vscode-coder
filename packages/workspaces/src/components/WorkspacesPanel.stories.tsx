@@ -6,7 +6,7 @@ import {
 	PENDING_METADATA,
 	workspace,
 } from "@repo/mocks";
-import { fn, screen, userEvent, within } from "storybook/test";
+import { expect, fn, screen, userEvent, within } from "storybook/test";
 
 import { WorkspacesPanel } from "./WorkspacesPanel";
 
@@ -161,6 +161,7 @@ const READY: WorkspacesState = {
 const api = {
 	login: fn(),
 	openWorkspace: fn(),
+	openAppStatus: fn(),
 	viewInDashboard: fn(),
 	runAgentDiagnostic: fn(),
 	runWorkspaceAction: fn(),
@@ -229,6 +230,26 @@ export const Expanded: Story = {
 			await userEvent.click(heading);
 		}
 		await canvas.findByRole("treeitem", { name: "Memory: 3.1/8 GiB" });
+	},
+};
+
+export const AppStatusOpened: Story = {
+	play: async ({ args, canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(
+			canvas.getByRole("treeitem", { name: "frontend alice" }),
+		);
+		await userEvent.click(
+			await canvas.findByRole("treeitem", {
+				name: "Codex: Opened a pull request",
+			}),
+		);
+		await expect(args.api.openAppStatus).toHaveBeenCalledWith({
+			workspaceId: "ws-frontend",
+			agentId: "agent-main",
+			appId: "codex",
+			statusId: "complete",
+		});
 	},
 };
 

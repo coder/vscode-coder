@@ -182,6 +182,11 @@ export function useTreeAdapter(options: AdapterOptions & SelectionProps) {
 		if (result.focusTree) {
 			treeRef.current?.focus();
 		}
+		for (const command of commands) {
+			if (command.type === "open") {
+				rowsById.get(command.id)?.node.onOpen?.();
+			}
+		}
 	};
 
 	const rowFor = (target: EventTarget | null): TreeRowModel | undefined => {

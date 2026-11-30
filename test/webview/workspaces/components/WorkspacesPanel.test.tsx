@@ -511,16 +511,24 @@ describe("WorkspacesPanel", () => {
 		expect(watches()).toEqual([{ agentIds: [] }]);
 	});
 
-	it("shows only each app's latest status under the agent", async () => {
-		const { user } = await setup();
+	it("opens the latest app status on click and Enter", async () => {
+		const { user, drain } = await setup();
 		await user.click(row("beta"));
-		expect(row("Claude Code: Opened a pull request")).toHaveAttribute(
-			"aria-level",
-			"3",
-		);
+		const status = row("Claude Code: Opened a pull request");
+		expect(status).toHaveAttribute("aria-level", "3");
 		expect(
 			screen.queryByRole("treeitem", { name: /Running tests/ }),
 		).not.toBeInTheDocument();
+		const target = {
+			workspaceId: "ws-beta",
+			agentId: "agent-beta",
+			appId: "app-1",
+			statusId: "newest",
+		};
+		await user.click(status);
+		expect(drain(WorkspacesApi.openAppStatus.method)).toEqual([target]);
+		await user.keyboard("{Enter}");
+		expect(drain(WorkspacesApi.openAppStatus.method)).toEqual([target]);
 	});
 
 	it("explains when an expanded workspace has no workspace agents", async () => {

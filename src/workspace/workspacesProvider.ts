@@ -24,6 +24,7 @@ import { WORKSPACE_FILTERS, type WorkspaceFilterConfig } from "./filters";
 
 import type { WorkspaceFilter } from "@repo/shared";
 
+import type { AppStatusTarget } from "../cli/cliExec";
 import type { SessionData, SessionState } from "../deployment/sessionStore";
 
 /**
@@ -270,11 +271,12 @@ export class WorkspaceProvider
 								// We need to do this for now because the reporting isn't super accurate
 								// yet.
 								appStatuses.push(
-									new AppStatusTreeItem({
-										id: status.id,
+									new AppStatusTreeItem(status.id, {
 										name: status.message,
 										command: app.command,
-										workspace_name: element.workspace.name,
+										workspaceOwner: element.workspace.owner_name,
+										workspaceName: element.workspace.name,
+										agentName: element.agent.name,
 									}),
 								);
 							}
@@ -377,17 +379,9 @@ class AgentMetadataTreeItem extends vscode.TreeItem {
 }
 
 class AppStatusTreeItem extends vscode.TreeItem {
-	constructor(
-		public readonly app: {
-			id: string;
-			name: string;
-			url?: string;
-			command?: string;
-			workspace_name?: string;
-		},
-	) {
+	constructor(id: string, app: AppStatusTarget) {
 		super("", vscode.TreeItemCollapsibleState.None);
-		this.id = app.id;
+		this.id = id;
 		this.description = app.name;
 		this.contextValue = "coderAppStatus";
 

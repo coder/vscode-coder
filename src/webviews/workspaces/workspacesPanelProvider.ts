@@ -4,6 +4,7 @@ import {
 	buildCommandHandlers,
 	WorkspacesApi,
 	type AgentDiagnosticParams,
+	type OpenAppStatusParams,
 	type OpenWorkspaceParams,
 } from "@repo/shared";
 
@@ -29,6 +30,7 @@ import type { WorkspaceStore } from "./workspaceStore";
 /** Methods whose failures warrant a dialog; others are logged only. */
 const USER_ACTION_METHODS: ReadonlySet<string> = new Set([
 	WorkspacesApi.openWorkspace.method,
+	WorkspacesApi.openAppStatus.method,
 	WorkspacesApi.viewInDashboard.method,
 	WorkspacesApi.runAgentDiagnostic.method,
 	WorkspacesApi.runWorkspaceAction.method,
@@ -37,6 +39,7 @@ const USER_ACTION_METHODS: ReadonlySet<string> = new Set([
 type PanelCommands = Pick<
 	Commands,
 	| "login"
+	| "openAppStatus"
 	| "openWorkspaceFromSidebar"
 	| "openWorkspaceInDashboard"
 	| "pingWorkspace"
@@ -75,6 +78,7 @@ export class WorkspacesPanelProvider
 			setFilter: (p) => this.store.setFilter(p.filter),
 			watchAgents: (p) => this.store.watchAgents(p.agentIds),
 			openWorkspace: (p) => this.openWorkspace(p),
+			openAppStatus: (p) => this.openAppStatus(p),
 			viewInDashboard: (p) =>
 				this.commands.openWorkspaceInDashboard(
 					this.requireWorkspace(p.workspaceId),
@@ -191,6 +195,28 @@ export class WorkspacesPanelProvider
 		const workspace = this.requireWorkspace(workspaceId);
 		const agent = agentId ? requireAgent(workspace, agentId) : undefined;
 		await this.commands.openWorkspaceFromSidebar(workspace, agent);
+	}
+
+	private async openAppStatus({
+		workspaceId,
+		agentId,
+		appId,
+		statusId,
+	}: OpenAppStatusParams): Promise<void> {
+		const workspace = this.requireWorkspace(workspaceId);
+		const agent = requireAgent(workspace, agentId);
+		const app = agent.apps.find((item) => item.id === appId);
+		const status = app?.statuses.find((item) => item.id === statusId);
+		if (!app || !status) {
+			throw new Error("App status is no longer available");
+		}
+		await this.commands.openAppStatus({
+			name: status.message || app.display_name || app.slug,
+			command: app.command,
+			workspaceOwner: workspace.owner_name,
+			workspaceName: workspace.name,
+			agentName: agent.name,
+		});
 	}
 
 	private async runAgentDiagnostic({

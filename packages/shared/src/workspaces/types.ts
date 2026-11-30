@@ -2,13 +2,21 @@ import type {
 	Workspace,
 	WorkspaceAgent,
 	WorkspaceAgentMetadata,
+	WorkspaceApp,
+	WorkspaceAppStatus,
 } from "coder/site/src/api/typesGenerated";
 
 import type { WorkspaceAction } from "./actions";
 import type { AgentDiagnostic } from "./diagnostics";
 
 // Re-export SDK types for convenience
-export type { Workspace, WorkspaceAgent, WorkspaceAgentMetadata };
+export type {
+	Workspace,
+	WorkspaceAgent,
+	WorkspaceAgentMetadata,
+	WorkspaceApp,
+	WorkspaceAppStatus,
+};
 
 export type WorkspaceFilter = "mine" | "shared" | "all";
 
@@ -65,6 +73,13 @@ export interface OpenWorkspaceParams {
 	readonly workspaceId: string;
 	/** Which agent to connect to. Picked interactively when omitted. */
 	readonly agentId?: string;
+}
+
+export interface OpenAppStatusParams {
+	readonly workspaceId: string;
+	readonly agentId: string;
+	readonly appId: string;
+	readonly statusId: string;
 }
 
 export interface ViewInDashboardParams {

@@ -312,26 +312,51 @@ describe("WorkspaceStore", () => {
 			expect(h.client.experimental.getChatsByWorkspace).toHaveBeenCalledOnce();
 		});
 
-		it("looks up again only when the listed workspaces change, or on refresh", async () => {
+		it("restores cached badges after an empty list without another lookup", async () => {
 			vi.useFakeTimers();
 			onTestFinished(() => {
 				vi.useRealTimers();
 			});
 			const h = setup();
 			const lookup = h.client.experimental.getChatsByWorkspace;
-			const both = () => [withAgent(), workspace({ id: "second" })];
-			await h.show([withAgent()], [withAgent()], both());
-			expect(lookup).toHaveBeenCalledOnce();
-
+			lookup.mockResolvedValueOnce({ "workspace-1": "chat-1" });
+			await h.show([withAgent()], [], [withAgent()]);
 			await vi.advanceTimersByTimeAsync(30_000);
+			expect(h.store.state.agentWorkspaceIds).toBeUndefined();
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(h.store.state.agentWorkspaceIds).toEqual(["workspace-1"]);
 			expect(lookup).toHaveBeenCalledOnce();
+		});
+
+		it("caches positive and negative results until a new workspace appears or the user refreshes", async () => {
+			vi.useFakeTimers();
+			onTestFinished(() => {
+				vi.useRealTimers();
+			});
+			const h = setup();
+			const lookup = h.client.experimental.getChatsByWorkspace;
+			const first = withAgent();
+			const second = workspace({ id: "second" });
+			const both = [first, second];
+			lookup.mockResolvedValue({ "workspace-1": "chat-1" });
+			await h.show([first], both, [second]);
+			h.client.getWorkspaces.mockResolvedValue({ workspaces: both, count: 2 });
 			await vi.advanceTimersByTimeAsync(30_000);
 			expect(lookup).toHaveBeenLastCalledWith(["workspace-1", "second"]);
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(h.store.state.agentWorkspaceIds).toBeUndefined();
 			expect(lookup).toHaveBeenCalledTimes(2);
 
-			h.client.respondOnce(both());
+			await vi.advanceTimersByTimeAsync(30_000);
+			expect(h.store.state.agentWorkspaceIds).toEqual(["workspace-1"]);
+			await vi.advanceTimersByTimeAsync(100 * 30_000);
+			expect(h.client.getWorkspaces).toHaveBeenCalledTimes(104);
+			expect(lookup).toHaveBeenCalledTimes(2);
+
+			lookup.mockResolvedValueOnce({ second: "chat-2" });
 			await h.store.refresh();
 			expect(lookup).toHaveBeenCalledTimes(3);
+			expect(h.store.state.agentWorkspaceIds).toEqual(["second"]);
 		});
 
 		it("shows the workspace list while associations are pending", async () => {

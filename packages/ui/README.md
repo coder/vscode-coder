@@ -85,7 +85,10 @@ Ids must be unique across the whole tree, and a duplicate throws. A string
 `label` is also the accessible name; a rich label must provide `textValue`. `children` marks a branch, including an empty array for a branch
 whose children are still loading. `icon`, `action`, and `className` customize
 the row. Actions stay live on plain hover, as in the native list, and are
-isolated from row selection and expansion.
+isolated from row selection and expansion. `onOpen` runs after a plain click
+on the row body or Enter, as a native tree item's `command` does, and once per
+double click. Twistie clicks, Space and selection-modifier gestures do not
+open.
 
 Arrow Up/Down, Home, End, PageUp/PageDown, and buffered prefix/fuzzy typing
 move the active row through visible rows. Arrow Right

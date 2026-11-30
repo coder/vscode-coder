@@ -13,8 +13,9 @@ describe("openAppStatus", () => {
 	it("shows links in the status message as text", async () => {
 		await createTestCommands().openAppStatus({
 			name: "Done. [Continue](command:example.command)",
-			agent_name: "main",
-			workspace_name: "dev",
+			workspaceOwner: "alice",
+			workspaceName: "dev",
+			agentName: "main",
 		});
 
 		expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(

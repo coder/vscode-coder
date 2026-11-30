@@ -1109,13 +1109,7 @@ export class Commands {
 		return recordOpenResult(telemetry, selection, result);
 	}
 
-	public async openAppStatus(app: {
-		name?: string;
-		url?: string;
-		agent_name?: string;
-		command?: string;
-		workspace_name: string;
-	}): Promise<void> {
+	public async openAppStatus(app: cliExec.AppStatusTarget): Promise<void> {
 		// Launch and run command in terminal if command is provided
 		const command = app.command;
 		if (command) {
@@ -1131,13 +1125,10 @@ export class Commands {
 			);
 		}
 
-		// If no URL or command, show information about the app status
-		vscode.window.showInformationMessage(
-			escapeNotificationLinks(`${app.name}`),
-			{
-				detail: `Agent: ${app.agent_name || "Unknown"}`,
-			},
-		);
+		// If no command, show information about the app status
+		vscode.window.showInformationMessage(escapeNotificationLinks(app.name), {
+			detail: `Agent: ${app.agentName || "Unknown"}`,
+		});
 	}
 
 	/**

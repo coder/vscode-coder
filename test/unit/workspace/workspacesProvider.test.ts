@@ -342,9 +342,10 @@ describe("WorkspaceProvider", () => {
 	it("renders app status children for an agent", async () => {
 		const { client, makeProvider } = setup();
 		client.respondOnce([
-			workspaceWithAgents({ name: "dev" }, [
+			workspaceWithAgents({ name: "dev", owner_name: "bob" }, [
 				agent({
 					id: "agent-1",
+					name: "worker",
 					apps: [
 						app({
 							command: "open-pr",
@@ -375,6 +376,15 @@ describe("WorkspaceProvider", () => {
 		]);
 		expect(statuses[0]?.command).toMatchObject({
 			command: "coder.openAppStatus",
+			arguments: [
+				{
+					name: "Second",
+					command: "open-pr",
+					workspaceOwner: "bob",
+					workspaceName: "dev",
+					agentName: "worker",
+				},
+			],
 		});
 	});
 
