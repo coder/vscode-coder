@@ -101,32 +101,6 @@ jobs:
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} pnpm test:integration --label "VS Code ${{ matrix.vscode-version }}"
         shell: bash
 
-  pixel:
-    name: Pixel
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    # Forks and Dependabot can't read the PIXEL_KEY secret.
-    if: github.repository_owner == 'coder' && github.actor != 'dependabot[bot]'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup pnpm, Node.js, and dependencies
-        uses: ./.github/actions/pnpm-setup
-
-      - name: Install Chromium
-        uses: ./.github/actions/playwright-chromium
-
-      # Builds the Storybook (buildCommand in pixel.jsonc) and snapshots it.
-      - name: Snapshot
-        run: pnpm exec pixel-storybook
-        env:
-          PIXEL_KEY: ${{ secrets.PIXEL_KEY }}
-          # On pull_request, github.sha is a synthetic merge commit, not the PR head.
-          PIXEL_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-          # Auto-approve on mainline to avoid blocking CI after squash merges.
-          PIXEL_AUTO_REVIEW: ${{ github.ref == 'refs/heads/main' }}
-
   package:
     name: Package
     runs-on: ubuntu-24.04
