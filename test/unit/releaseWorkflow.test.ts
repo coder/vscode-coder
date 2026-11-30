@@ -11,6 +11,7 @@ const WORKFLOW_PATH = path.resolve(
 const STEP_QUERIES = {
 	request: '.jobs.validate.steps[] | select(.name == "Check the request").run',
 	tag: '.jobs.approve.steps[] | select(.id == "check").run',
+	verify: '.jobs.verify.steps[] | select(.id == "verify").run',
 };
 // Keeps the developer's Git config, such as commit signing, out of the scratch repository.
 const ENV = {
@@ -37,7 +38,7 @@ function tagMessage({ version, prerelease }: Omit<Release, "commit">): string {
 	return `Release ${version} (prerelease=${prerelease})`;
 }
 
-// The steps are Bash written for the Ubuntu runner; they also need Git, jq and yq.
+// The steps are Bash written for the Ubuntu runner; they also need Git, jq, yq and zip.
 describe.skipIf(process.platform === "win32")("release workflow", () => {
 	let dir: string;
 	let older: Release;
@@ -87,10 +88,19 @@ describe.skipIf(process.platform === "win32")("release workflow", () => {
 		git("tag", "-am", message, release.version, release.commit);
 	}
 
-	/** Runs a workflow step for the release, as a dispatch on main would. */
-	function run(step: keyof typeof STEP_QUERIES, release: Release) {
+	/**
+	 * Runs a workflow step for the release, as a dispatch on main would.
+	 * `env` overrides the runner's variables.
+	 */
+	function run(
+		step: keyof typeof STEP_QUERIES,
+		release: Release,
+		env: Record<string, string> = {},
+	) {
 		const outputPath = path.join(dir, "github-output");
+		const summaryPath = path.join(dir, "step-summary");
 		fs.writeFileSync(outputPath, "");
+		fs.writeFileSync(summaryPath, "");
 		const result = spawnSync("bash", ["-c", readWorkflow(STEP_QUERIES[step])], {
 			cwd: dir,
 			encoding: "utf8",
@@ -102,38 +112,55 @@ describe.skipIf(process.platform === "win32")("release workflow", () => {
 				GITHUB_REF: "refs/heads/main",
 				GITHUB_SHA: stable.commit,
 				GITHUB_OUTPUT: outputPath,
+				GITHUB_STEP_SUMMARY: summaryPath,
+				GITHUB_SERVER_URL: "https://github.com",
 				GITHUB_REPOSITORY: "coder/vscode-coder",
+				RUNNER_TEMP: path.join(dir, "runner-temp"),
+				...env,
 			},
 		});
 		return {
 			status: result.status,
 			log: result.stdout + result.stderr,
 			outputs: fs.readFileSync(outputPath, "utf8").trim(),
+			summary: fs.readFileSync(summaryPath, "utf8"),
 		};
 	}
 
+	it("runs one release at a time", () => {
+		expect(readWorkflow(".concurrency.group")).toBe("${{ github.workflow }}");
+		expect(readWorkflow(".concurrency.queue")).toBe("max");
+	});
+
 	describe("request", () => {
-		it("accepts a stable release on main", () => {
-			expect(run("request", stable)).toMatchObject({ status: 0 });
-		});
-
-		it("accepts a pre-release on main or on another branch", () => {
-			expect(run("request", older)).toMatchObject({ status: 0 });
-			expect(run("request", preview)).toMatchObject({ status: 0 });
-		});
-
-		it("rejects a stable release off main", () => {
-			expect(run("request", { ...preview, prerelease: false })).toMatchObject({
-				status: 1,
-				log: expect.stringMatching(/not on main/),
+		it("links the commit to approve in the summary", () => {
+			expect(run("request", stable)).toMatchObject({
+				status: 0,
+				summary: expect.stringContaining(`/commit/${stable.commit}`),
 			});
 		});
 
-		it("rejects a pre-release that is on no branch", () => {
-			git("update-ref", "-d", "refs/remotes/origin/preview");
-			expect(run("request", preview)).toMatchObject({
+		it("rejects a run that is not on main", () => {
+			expect(
+				run("request", stable, { GITHUB_REF: "refs/heads/other" }),
+			).toMatchObject({
 				status: 1,
-				log: expect.stringMatching(/not on a branch/),
+				log: expect.stringMatching(/only runs on main/),
+			});
+		});
+
+		it("rejects a version with leading zeros", () => {
+			expect(run("request", { ...stable, version: "v1.00.2" })).toMatchObject({
+				status: 1,
+				log: expect.stringMatching(/must look like v1\.2\.3/),
+			});
+		});
+
+		it("rejects a SHA that is not a commit", () => {
+			const tree = git("rev-parse", `${stable.commit}^{tree}`);
+			expect(run("request", { ...stable, commit: tree })).toMatchObject({
+				status: 1,
+				log: expect.stringMatching(/is not a commit/),
 			});
 		});
 
@@ -146,11 +173,14 @@ describe.skipIf(process.platform === "win32")("release workflow", () => {
 	});
 
 	describe("tag", () => {
-		it("allocates tags in one queue across all versions", () => {
-			expect(readWorkflow(".jobs.approve.concurrency.group")).toBe(
-				"release-tag-allocation",
+		it("creates the tag only when the check asks for one", () => {
+			const conditions = readWorkflow(
+				'.jobs.approve.steps[] | select(.name == "Generate release App token" or .name == "Create the tag") | .if',
 			);
-			expect(readWorkflow(".jobs.approve.concurrency.queue")).toBe("max");
+			expect(conditions.split("\n")).toEqual([
+				"steps.check.outputs.message != ''",
+				"steps.check.outputs.message != ''",
+			]);
 		});
 
 		it("records the channel in a new tag", () => {
@@ -185,6 +215,54 @@ describe.skipIf(process.platform === "win32")("release workflow", () => {
 			});
 		});
 
+		it("rejects a lightweight tag", () => {
+			git("tag", stable.version, stable.commit);
+			expect(run("tag", stable)).toMatchObject({
+				status: 1,
+				log: expect.stringMatching(/channel/),
+			});
+		});
+
+		it("rejects a tag that does not record its channel", () => {
+			tag(stable, `Release ${stable.version}`);
+			expect(run("tag", stable)).toMatchObject({
+				status: 1,
+				log: expect.stringMatching(/channel/),
+			});
+		});
+
+		it("rejects a stable release off main", () => {
+			expect(run("tag", { ...preview, prerelease: false })).toMatchObject({
+				status: 1,
+				log: expect.stringMatching(/not on main/),
+			});
+		});
+
+		it("rejects a pre-release that left every branch while awaiting approval", () => {
+			git("update-ref", "-d", "refs/remotes/origin/preview");
+			expect(run("tag", preview)).toMatchObject({
+				status: 1,
+				log: expect.stringMatching(/not on a branch/),
+			});
+		});
+
+		it("rejects a stable release older than the latest release on main", () => {
+			tag(stable);
+			expect(
+				run("tag", { ...older, version: "v1.0.4", prerelease: false }),
+			).toMatchObject({
+				status: 1,
+				log: expect.stringMatching(/older than v1\.0\.2/),
+			});
+		});
+
+		it("allows a stable release after a pre-release from a branch", () => {
+			tag(preview);
+			expect(run("tag", { ...stable, version: "v1.0.4" })).toMatchObject({
+				status: 0,
+			});
+		});
+
 		it("rejects a commit that was already released", () => {
 			tag(stable);
 			expect(run("tag", { ...stable, version: "v1.0.4" })).toMatchObject({
@@ -200,20 +278,62 @@ describe.skipIf(process.platform === "win32")("release workflow", () => {
 				log: expect.stringMatching(/not newer/),
 			});
 		});
+	});
 
-		it("rejects a lightweight tag", () => {
-			git("tag", stable.version, stable.commit);
-			expect(run("tag", stable)).toMatchObject({
-				status: 1,
-				log: expect.stringMatching(/channel/),
+	describe("verify", () => {
+		beforeEach(() => {
+			fs.writeFileSync(
+				path.join(dir, "package.json"),
+				JSON.stringify({ publisher: "coder", name: "coder-remote" }),
+			);
+			fs.writeFileSync(
+				path.join(dir, "pnpm-lock.yaml"),
+				"importers:\n  .:\n    devDependencies:\n      '@vscode/vsce':\n        specifier: ^4.1.1\n        version: 4.1.1(supports-color@8.1.1)\n",
+			);
+		});
+
+		/** Packs a VSIX named for the release, holding the given manifest. */
+		function packVsix(release: Release, manifest: object): void {
+			const source = path.join(dir, "vsix-source");
+			fs.mkdirSync(path.join(source, "extension"), { recursive: true });
+			fs.writeFileSync(
+				path.join(source, "extension", "package.json"),
+				JSON.stringify(manifest),
+			);
+			const target = path.join(dir, "runner-temp", "vsix");
+			fs.mkdirSync(target, { recursive: true });
+			execFileSync(
+				"zip",
+				[
+					"-qr",
+					path.join(target, `coder-remote-${release.version.slice(1)}.vsix`),
+					"extension",
+				],
+				{ cwd: source },
+			);
+		}
+
+		it("passes main's vsce version on for a matching VSIX", () => {
+			packVsix(stable, {
+				publisher: "coder",
+				name: "coder-remote",
+				version: "1.0.2",
+			});
+			expect(run("verify", stable)).toMatchObject({
+				status: 0,
+				outputs: "vsix=coder-remote-1.0.2.vsix\nvsce-version=4.1.1",
 			});
 		});
 
-		it("rejects a tag that does not record its channel", () => {
-			tag(stable, `Release ${stable.version}`);
-			expect(run("tag", stable)).toMatchObject({
+		it("rejects a VSIX whose manifest the build changed", () => {
+			packVsix(stable, {
+				publisher: "coder",
+				name: "coder-remote",
+				version: "99.0.0",
+			});
+			expect(run("verify", stable)).toMatchObject({
 				status: 1,
-				log: expect.stringMatching(/channel/),
+				log: expect.stringMatching(/declares/),
 			});
 		});
 	});

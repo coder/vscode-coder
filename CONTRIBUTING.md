@@ -114,16 +114,18 @@ workflow can create them, after the approval.
      -f version=v1.19.0 -f commit="$(git rev-parse origin/main)" -f prerelease=false
    ```
 
-4. A member of `clients` other than you approves the `release-approval`
-   deployment. The workflow then tags the commit, builds it, publishes to the
-   VS Code Marketplace and Open VSX, and creates a draft GitHub release.
+4. A member of `clients` other than you reviews the commit linked in the run's
+   summary, not the branch tip, and approves the `release-approval`
+   deployment. The workflow then tags the commit, builds it, checks the VSIX
+   manifest, publishes to the VS Code Marketplace and Open VSX, and creates a
+   draft GitHub release.
 5. Update the draft release with the changelog contents and publish it.
 
-For a pre-release off `main`, the approver also reviews the branch changes.
-The workflow allocates one tag at a time: each new version must be higher
-than the last and use a commit that has not been released. To retry, use the
-same version, commit, and `prerelease` setting. Tags created before the
-workflow recorded the channel cannot be retried by a new dispatch.
+The workflow runs one release at a time. Each new version must be higher than
+the last and use a commit that has not been released, and a stable release
+must descend from the latest release on `main`. To retry, use the same
+version, commit, and `prerelease` setting. Tags created before the workflow
+recorded the channel cannot be retried by a new dispatch.
 
 `pnpm test` covers the release checks in `test/unit/releaseWorkflow.test.ts`.
 It needs Bash, Git, jq, and yq v4, and skips the suite on Windows.
