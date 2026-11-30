@@ -153,8 +153,9 @@ describe("WorkspacesPanel", () => {
 	it("shows owners outside of Mine", async () => {
 		await setup();
 		expect(within(row("alpha")).queryByText("alice")).not.toBeInTheDocument();
-		await pushState({ ...STATE, filter: "all" });
-		expect(within(row("alpha alice")).getByText("alice")).toBeVisible();
+		await pushState({ ...STATE, filter: "all", agentWorkspaceIds: [ALPHA.id] });
+		expect(row("alpha Agent alice")).toHaveTextContent("alpha Agent alice");
+		expect(within(row("beta bob")).getByText("bob")).toBeVisible();
 	});
 
 	it.each([

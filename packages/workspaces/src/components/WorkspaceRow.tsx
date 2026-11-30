@@ -60,12 +60,12 @@ export function WorkspaceRow({
 			) : (
 				<StatusDot status={workspaceStatus(workspace)} />
 			)}
-			<span className="workspace-name">{workspace.name || "Unknown"}</span>
+			<span className="workspace-name">{workspace.name || "Unknown"}</span>{" "}
 			{hasAgentChat && (
 				<StatusPill tone="info" className="workspace-agent-badge">
 					Agent
 				</StatusPill>
-			)}
+			)}{" "}
 			{showOwner && (
 				<span className="workspace-owner">
 					{workspace.owner_name || "Unknown"}
