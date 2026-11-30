@@ -68,12 +68,14 @@ import { migrateAuthToSecretsStorage } from "./migration";
 import {
 	getGitForWindowsSshConfigPath,
 	getSshHomeDir,
-	SshConfig,
+	includeCoderSshConfig,
 	type SshValues,
 	mergeSshConfigValues,
 	parseCoderSshOptions,
 	parseSshConfig,
+	readSshConfig,
 	validateDeploymentSshOptions,
+	writeCoderSshConfig,
 } from "./sshConfig";
 import { getRemoteSshConfigFile, getRemoteSshPath } from "./sshExtension";
 import { applySettingOverrides, buildSshOverrides } from "./sshOverrides";
@@ -913,18 +915,12 @@ export class Remote {
 		const { hostPrefix, safeHostname, sshHost } = parts;
 		// -F skips /etc/ssh/ssh_config, so use it only when Remote-SSH does.
 		const configFile = getRemoteSshConfigFile();
-		// One file per (host prefix, deployment); the user's config gains one shared include.
-		const sshConfig = new SshConfig(
-			configFile ?? path.join(getSshHomeDir(), ".ssh", "config"),
-			this.logger,
-		);
-		await sshConfig.load();
-		// Never loaded: update() regenerates it without reading the old content.
-		const coderConfig = new SshConfig(
-			this.pathResolver.getSshConfigPath(safeHostname, hostEditorId(sshHost)),
-			this.logger,
-			undefined,
-			createManagedPermissions(),
+		// The user's config gains one shared include.
+		const userConfigPath =
+			configFile ?? path.join(getSshHomeDir(), ".ssh", "config");
+		// The CLI writes its block to the user's config, so read it from there.
+		const configSshOptions = parseCoderSshOptions(
+			await readSshConfig(userConfigPath),
 		);
 
 		// Options the user set themselves win the merge below, so they are exempt
@@ -934,8 +930,6 @@ export class Remote {
 			.getConfiguration("coder")
 			.get<string[]>("sshConfig", []);
 		const userConfig = parseSshConfig(userConfigSsh);
-		// The CLI writes its block to the user's config, so read it from there.
-		const configSshOptions = parseCoderSshOptions(sshConfig.getRaw());
 
 		let deploymentSshConfig = {};
 		try {
@@ -996,20 +990,32 @@ export class Remote {
 			SendEnv: SESSION_TYPE_ENV,
 		};
 
-		// Write our file before including it, so the include never dangles.
-		await coderConfig.update(sshValues, sshConfigOverrides);
-		const includeDir = this.pathResolver.getSshConfigDir();
-		await sshConfig.updateInclude(includeDir, safeHostname);
+		// One file per (host prefix, deployment). Write it before including it,
+		// so the include never dangles.
+		const coderConfigText = await writeCoderSshConfig(
+			{
+				path: this.pathResolver.getSshConfigPath(
+					safeHostname,
+					hostEditorId(sshHost),
+				),
+				permissions: createManagedPermissions(),
+			},
+			{ values: sshValues, overrides: sshConfigOverrides },
+			this.logger,
+		);
+		const include = { dir: this.pathResolver.getSshConfigDir(), safeHostname };
+		const userConfigText = await includeCoderSshConfig(
+			userConfigPath,
+			include,
+			this.logger,
+		);
 		// Without -F, Git for Windows ssh reads its own home's config. When that
 		// is the profile's config, the include is already there: no write.
 		const gitConfigPath = getGitForWindowsSshConfigPath();
 		if (!configFile && gitConfigPath) {
 			try {
 				await raceWithAbort(
-					new SshConfig(gitConfigPath, this.logger).updateInclude(
-						includeDir,
-						safeHostname,
-					),
+					includeCoderSshConfig(gitConfigPath, include, this.logger),
 					AbortSignal.timeout(GIT_SSH_CONFIG_TIMEOUT_MS),
 				);
 			} catch (error) {
@@ -1028,12 +1034,12 @@ export class Remote {
 			);
 		} catch (error) {
 			if (error instanceof SshProxyCommandMissingError) {
-				this.warnCoderSshConfigNotRead(includeDir, error.configFiles);
+				this.warnCoderSshConfigNotRead(include.dir, error.configFiles);
 			}
 			this.logger.warn("ssh -G failed, parsing the SSH config instead", error);
 			return computeSshProperties(
 				parts.sshHost,
-				`${coderConfig.getRaw()}\n${sshConfig.getRaw()}`,
+				`${coderConfigText}\n${userConfigText}`,
 			);
 		}
 	}

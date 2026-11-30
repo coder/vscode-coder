@@ -7,14 +7,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	countSubstring,
 	getGitForWindowsSshConfigPath,
+	getSshHomeDir,
+	includeCoderSshConfig,
 	mergeSshConfigValues,
 	parseCoderSshOptions,
 	parseSshConfig,
-	SshConfig,
-	getSshHomeDir,
+	readSshConfig,
 	type ManagedPermissions,
 	type SshValues,
 	validateDeploymentSshOptions,
+	writeCoderSshConfig,
 } from "@/remote/sshConfig";
 
 import { createMockLogger } from "../../mocks/testHelpers";
@@ -55,11 +57,6 @@ const BASE_SSH_VALUES = {
 	ServerAliveCountMax: "3",
 	SendEnv: "CODER_SSH_SESSION_TYPE",
 } as const satisfies SshValues;
-
-const USER_OVERRIDES = {
-	ForwardAgent: "yes",
-	IdentityFile: "~/.ssh/coder identity",
-} as const;
 
 const BENIGN_DEPLOYMENT_OPTIONS = {
 	ConnectTimeout: "30",
@@ -106,34 +103,36 @@ const readConfig = () => fsPromises.readFile(sshFilePath, "utf-8");
 const tempFiles = () =>
 	Object.keys(vol.toJSON()).filter((file) => file.includes(TEMP_MARKER));
 
-async function loadSshConfig(
-	contents?: string,
-	mode = 0o644,
-): Promise<SshConfig> {
-	if (contents !== undefined) {
-		vol.fromJSON({ [sshFilePath]: contents });
-		vol.chmodSync(sshFilePath, mode);
-	}
-	const sshConfig = new SshConfig(sshFilePath, mockLogger, fsPromises);
-	await sshConfig.load();
-	return sshConfig;
+function seedConfig(contents: string, mode = 0o644): void {
+	vol.fromJSON({ [sshFilePath]: contents });
+	vol.chmodSync(sshFilePath, mode);
 }
 
-async function updateDeployment(
+function writeDeployment(
 	contents?: string,
 	values: SshValues = BASE_SSH_VALUES,
 	overrides?: Record<string, string>,
-): Promise<void> {
-	const sshConfig = await loadSshConfig(contents);
-	await sshConfig.update(values, overrides);
+): Promise<string> {
+	if (contents !== undefined) {
+		seedConfig(contents);
+	}
+	return writeCoderSshConfig(
+		{ path: sshFilePath },
+		{ values, overrides },
+		mockLogger,
+	);
 }
 
-async function updateInclude(
+function includeDeployment(
 	contents: string,
 	dir: string = includeDir,
-): Promise<void> {
-	const sshConfig = await loadSshConfig(contents);
-	await sshConfig.updateInclude(dir, hostname);
+): Promise<string> {
+	seedConfig(contents);
+	return includeCoderSshConfig(
+		sshFilePath,
+		{ dir, safeHostname: hostname },
+		mockLogger,
+	);
 }
 
 /** The home directory in the passwd entry, which OpenSSH reads. */
@@ -159,35 +158,43 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe("SshConfig.getRaw", () => {
-	it("throws before load", () => {
-		const sshConfig = new SshConfig(sshFilePath, mockLogger, fsPromises);
-		expect(() => sshConfig.getRaw()).toThrow("SshConfig is not loaded");
+describe("readSshConfig", () => {
+	it("reads a missing file as empty", async () => {
+		expect(await readSshConfig(sshFilePath)).toBe("");
+	});
+
+	it("propagates other read errors", async () => {
+		const denied = Object.assign(new Error("denied"), { code: "EACCES" });
+		vi.spyOn(fsPromises, "readFile").mockRejectedValueOnce(denied);
+		await expect(readSshConfig(sshFilePath)).rejects.toBe(denied);
 	});
 });
 
-describe("SshConfig.update", () => {
-	it("renders the exact header and deployment config", async () => {
-		await updateDeployment();
+describe("writeCoderSshConfig", () => {
+	it.each<string | undefined>([undefined, "Host personal\n  HostName x\n\n"])(
+		"writes the header and deployment block over %j",
+		async (existing) => {
+			const written = await writeDeployment(existing);
 
-		expect(await readConfig()).toBe(`${fileHeader}\n\n${deploymentBlock}`);
+			expect(written).toBe(`${fileHeader}\n\n${deploymentBlock}`);
+			expect(await readConfig()).toBe(written);
+		},
+	);
+
+	it("creates its directory owner-only", async () => {
+		await writeDeployment();
 		const configDir = vol.statSync("/Path/To/UserHomeDir/.sshConfigDir");
 		expect(configDir.mode & 0o777).toBe(0o700);
 	});
 
-	it("regenerates the whole file over existing content", async () => {
-		await updateDeployment("Host personal\n  HostName example.com\n\n");
-		expect(await readConfig()).toBe(`${fileHeader}\n\n${deploymentBlock}`);
-	});
-
 	it("rewrites an unchanged file so its mtime marks the last connect", async () => {
 		const renameSpy = vi.spyOn(fsPromises, "rename");
-		await updateDeployment(`${fileHeader}\n\n${deploymentBlock}`);
+		await writeDeployment(`${fileHeader}\n\n${deploymentBlock}`);
 		expect(renameSpy).toHaveBeenCalledTimes(1);
 	});
 
 	it("applies sorted case-insensitive overrides, additions, and removals", async () => {
-		await updateDeployment(undefined, BASE_SSH_VALUES, {
+		await writeDeployment(undefined, BASE_SSH_VALUES, {
 			loglevel: "DEBUG",
 			ConnectTimeout: "500",
 			ExtraKey: "ExtraValue",
@@ -242,23 +249,15 @@ Host coder-vscode.dev.coder.com--*
 	])(
 		"rejects unsafe serialization: $name",
 		async ({ values = BASE_SSH_VALUES, overrides }) => {
-			const sshConfig = await loadSshConfig();
-
-			await expect(sshConfig.update(values, overrides)).rejects.toThrow();
+			await expect(
+				writeDeployment(undefined, values, overrides),
+			).rejects.toThrow();
 			expect(vol.existsSync(sshFilePath)).toBe(false);
 		},
 	);
-
-	it("accepts benign override options", async () => {
-		await updateDeployment(undefined, BASE_SSH_VALUES, USER_OVERRIDES);
-
-		const writtenConfig = await readConfig();
-		expect(writtenConfig).toContain("  ForwardAgent yes");
-		expect(writtenConfig).toContain("  IdentityFile ~/.ssh/coder identity");
-	});
 });
 
-describe("SshConfig.updateInclude", () => {
+describe("includeCoderSshConfig", () => {
 	interface IncludePositionCase {
 		name: string;
 		existing: string;
@@ -287,12 +286,20 @@ describe("SshConfig.updateInclude", () => {
 			expected: `${includeBlock}\n\nHost *`,
 		},
 	])("handles $name", async ({ existing, expected }) => {
-		await updateInclude(existing);
+		expect(await includeDeployment(existing)).toBe(expected);
 		expect(await readConfig()).toBe(expected);
 	});
 
+	it("does not rewrite the file when the include is already in place", async () => {
+		const writeFileSpy = vi.spyOn(fsPromises, "writeFile");
+		const renameSpy = vi.spyOn(fsPromises, "rename");
+		await includeDeployment(`${includeBlock}\n\nHost *`);
+		expect(writeFileSpy).not.toHaveBeenCalled();
+		expect(renameSpy).not.toHaveBeenCalled();
+	});
+
 	it("removes the current deployment and preserves other and deployment-unaware blocks", async () => {
-		await updateInclude(
+		await includeDeployment(
 			`${legacyOtherDeploymentBlock}\n\n${legacyDeploymentBlock}\n\n${deploymentUnawareBlock}`,
 		);
 		expect(await readConfig()).toBe(
@@ -325,12 +332,12 @@ describe("SshConfig.updateInclude", () => {
 				'"# --- END CODER INCLUDE CODER-REMOTE ---" marker before its "# --- START CODER INCLUDE CODER-REMOTE ---" marker',
 		},
 	])("rejects $name", async ({ existing, error }) => {
-		await expect(updateInclude(existing)).rejects.toThrow(error);
+		await expect(includeDeployment(existing)).rejects.toThrow(error);
 		expect(await readConfig()).toBe(existing);
 	});
 
 	it("escapes glob characters in the include path", async () => {
-		await updateInclude("", "~/.ssh/we[i]rd/*?[dir]");
+		await includeDeployment("", "~/.ssh/we[i]rd/*?[dir]");
 		expect(await readConfig()).toContain(
 			'Include "~/.ssh/we[[]i]rd/[*][?][[]dir]/*.conf"',
 		);
@@ -342,7 +349,7 @@ describe("SshConfig.updateInclude", () => {
 		const home = "/home/we[i]rd %user";
 		vi.mocked(os.homedir).mockReturnValue(home);
 		mockPasswdHome(home);
-		await updateInclude("", `${home}/.local/share/coder.coder-remote/ssh`);
+		await includeDeployment("", `${home}/.local/share/coder.coder-remote/ssh`);
 		expect(await readConfig()).toContain(
 			'Include "~/.local/share/coder.coder-remote/ssh/*.conf"',
 		);
@@ -355,7 +362,7 @@ describe("SshConfig.updateInclude", () => {
 			stubPlatform("linux");
 			vi.mocked(os.homedir).mockReturnValue("/elsewhere");
 			mockPasswdHome("/home/jane");
-			await updateInclude("", dir);
+			await includeDeployment("", dir);
 			expect(await readConfig()).toBe(renderIncludeBlock(dir));
 		},
 	);
@@ -366,10 +373,11 @@ describe("SshConfig.updateInclude", () => {
 		"path\nname",
 		"path\0name",
 		'path"name',
-	])("rejects unrepresentable include paths", async (dir) => {
-		await expect(updateInclude("", dir)).rejects.toThrow(
+	])("rejects unrepresentable include paths without writing", async (dir) => {
+		await expect(includeDeployment("Host *", dir)).rejects.toThrow(
 			"must not contain CR, LF, NUL",
 		);
+		expect(await readConfig()).toBe("Host *");
 	});
 });
 
@@ -482,7 +490,7 @@ describe("Windows ssh home and include paths", () => {
 		},
 	])("$name", async ({ env, dir, included }) => {
 		stubHomeEnv(env);
-		await updateInclude("", dir);
+		await includeDeployment("", dir);
 		expect(await readConfig()).toBe(renderIncludeBlock(...included));
 	});
 });
@@ -503,42 +511,24 @@ describe("persistence", () => {
 		{ name: "new file", existing: undefined, mode: 0o600 },
 		{ name: "existing file", existing: "Host *", mode: 0o640 },
 	])("uses the correct mode for a $name", async ({ existing, mode }) => {
-		const sshConfig = await loadSshConfig(existing, mode);
-		await sshConfig.update(BASE_SSH_VALUES);
+		if (existing !== undefined) {
+			seedConfig(existing, mode);
+		}
+		await writeDeployment();
 		expect(vol.statSync(sshFilePath).mode & 0o777).toBe(mode);
 	});
 
-	type FileSystemErrorStage = "load" | "include read" | "stat";
-	it.each<FileSystemErrorStage>(["load", "include read", "stat"])(
-		"propagates non-ENOENT %s errors",
-		async (stage) => {
-			const denied = Object.assign(new Error("denied"), { code: "EACCES" });
-			if (stage === "load") {
-				vol.fromJSON({ [sshFilePath]: "Host initial" });
-				vi.spyOn(fsPromises, "readFile").mockRejectedValueOnce(denied);
-				const sshConfig = new SshConfig(sshFilePath, mockLogger, fsPromises);
-				await expect(sshConfig.load()).rejects.toBe(denied);
-				return;
-			}
-			const sshConfig = await loadSshConfig("Host initial");
-			if (stage === "include read") {
-				vi.spyOn(fsPromises, "readFile").mockRejectedValueOnce(denied);
-				await expect(
-					sshConfig.updateInclude(includeDir, hostname),
-				).rejects.toThrow("denied");
-				return;
-			}
-			vi.spyOn(fsPromises, "stat").mockRejectedValueOnce(denied);
-			await expect(sshConfig.update(BASE_SSH_VALUES)).rejects.toThrow("denied");
-		},
-	);
+	it("propagates non-ENOENT stat errors", async () => {
+		const denied = Object.assign(new Error("denied"), { code: "EACCES" });
+		vi.spyOn(fsPromises, "stat").mockRejectedValueOnce(denied);
+		await expect(writeDeployment("Host initial")).rejects.toThrow("denied");
+	});
 
 	it("wraps write failures", async () => {
-		const sshConfig = await loadSshConfig("Host initial");
 		vi.spyOn(fsPromises, "writeFile").mockRejectedValueOnce(
 			new Error("EACCES"),
 		);
-		await expect(sshConfig.update(BASE_SSH_VALUES)).rejects.toThrow(
+		await expect(writeDeployment("Host initial")).rejects.toThrow(
 			/Failed to write temporary SSH config file.*EACCES/,
 		);
 	});
@@ -550,43 +540,23 @@ describe("persistence", () => {
 		const tempPath =
 			"/Path/To/UserHomeDir/.sshConfigDir/.sshConfigFile.vscode-coder-tmp-00000000";
 		vol.fromJSON({ [tempPath]: "unrelated temp" });
-		const sshConfig = await loadSshConfig();
 
-		await expect(sshConfig.update(BASE_SSH_VALUES)).rejects.toThrow(
+		await expect(writeDeployment()).rejects.toThrow(
 			"Failed to write temporary SSH config file",
 		);
 		expect(await fsPromises.readFile(tempPath, "utf-8")).toBe("unrelated temp");
 	});
 
 	it("wraps rename failures and removes the temporary file", async () => {
-		const sshConfig = await loadSshConfig("Host initial");
 		const error = Object.assign(new Error("EXDEV"), { code: "EXDEV" });
 		vi.spyOn(fsPromises, "rename").mockRejectedValueOnce(error);
-		await expect(sshConfig.update(BASE_SSH_VALUES)).rejects.toThrow(
+		await expect(writeDeployment("Host initial")).rejects.toThrow(
 			"Failed to rename temporary SSH config file",
 		);
 		const leftoverTempFiles = Object.keys(vol.toJSON()).filter((filePath) =>
 			filePath.includes("vscode-coder-tmp"),
 		);
 		expect(leftoverTempFiles).toEqual([]);
-	});
-
-	it("writes over a concurrent change using the freshly read content", async () => {
-		const sshConfig = await loadSshConfig("Host initial");
-		// The include update reads right before merging, so it picks up content
-		// written after load().
-		vol.writeFileSync(sshFilePath, "Host concurrent");
-		await sshConfig.updateInclude(includeDir, hostname);
-		expect(await readConfig()).toBe(`${includeBlock}\n\nHost concurrent`);
-	});
-
-	it("does not rewrite the file when the include is already in place", async () => {
-		const sshConfig = await loadSshConfig(`${includeBlock}\n\nHost *`);
-		const writeFileSpy = vi.spyOn(fsPromises, "writeFile");
-		const renameSpy = vi.spyOn(fsPromises, "rename");
-		await sshConfig.updateInclude(includeDir, hostname);
-		expect(writeFileSpy).not.toHaveBeenCalled();
-		expect(renameSpy).not.toHaveBeenCalled();
 	});
 });
 
@@ -614,12 +584,11 @@ describe("managed config permissions", () => {
 		files: Record<string, string | null>,
 	) {
 		vol.fromJSON(files);
-		return new SshConfig(
-			MANAGED_SSH_FILE_PATH,
+		return writeCoderSshConfig(
+			{ path: MANAGED_SSH_FILE_PATH, permissions: acl },
+			{ values: BASE_SSH_VALUES },
 			mockLogger,
-			fsPromises,
-			acl,
-		).update(BASE_SSH_VALUES);
+		);
 	}
 
 	const securedPaths = (acl: ManagedPermissions) =>
@@ -737,8 +706,10 @@ describe("managed config permissions", () => {
 	it("neither repairs nor enumerates without injected permissions", async () => {
 		vol.fromJSON(existing);
 
-		await new SshConfig(MANAGED_SSH_FILE_PATH, mockLogger, fsPromises).update(
-			BASE_SSH_VALUES,
+		await writeCoderSshConfig(
+			{ path: MANAGED_SSH_FILE_PATH },
+			{ values: BASE_SSH_VALUES },
+			mockLogger,
 		);
 
 		expect(await fsPromises.readFile(MANAGED_SSH_FILE_PATH, "utf-8")).toContain(
