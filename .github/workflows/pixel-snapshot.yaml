@@ -17,22 +17,49 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  snapshot:
-    name: Snapshot
+  # Statuses are per commit, so only snapshot when exactly one open PR has this
+  # head commit, and it targets main. A fork can't share another PR's commit,
+  # or pick a stale base, to post statuses on it.
+  resolve:
+    name: Resolve pull request
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 5
     if: >-
       github.repository_owner == 'coder' &&
       github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.actor.login != 'dependabot[bot]'
     permissions:
+      pull-requests: read
+    outputs:
+      number: ${{ steps.pr.outputs.number }}
+    steps:
+      - name: Find PR
+        id: pr
+        run: |
+          number="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 \
+            --json number,headRefOid,headRefName,headRepositoryOwner,baseRefName \
+            --jq '[.[] | select(.headRefOid == env.HEAD_SHA)] | select(length == 1) | .[]
+              | select(.baseRefName == "main" and .headRepositoryOwner.login == env.HEAD_OWNER and .headRefName == env.HEAD_BRANCH)
+              | .number')"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+
+  snapshot:
+    name: Snapshot
+    needs: resolve
+    if: needs.resolve.outputs.number != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
       actions: read
       contents: read
-      pull-requests: read
       statuses: write
     env:
-      GH_TOKEN: ${{ github.token }}
       HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
       - name: Set pending status
@@ -41,6 +68,8 @@ jobs:
           -f state=pending -f context="Pixel Snapshot"
           -f description="Snapshotting Storybook"
           -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+        env:
+          GH_TOKEN: ${{ github.token }}
 
       # The default branch, never the pull request.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -61,26 +90,35 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
-      # GitHub names fork branches <owner>:<branch>; Pixel gets <owner>/<branch>
-      # so they can't collide with this repository's branches. GITHUB_REF is
+      # The static server follows symlinks, so serve regular files and
+      # directories only.
+      - name: Reject symlinks
+        run: |
+          if find "$RUNNER_TEMP/storybook-static" ! -type f ! -type d | grep -q .; then
+            echo "::error::Storybook artifact contains links or special files"
+            exit 1
+          fi
+
+      # Fork branches are reported as fork:<owner>/<branch>; git branch names
+      # can't contain ":", so they never match this repository's. GITHUB_REF is
       # how pixel-storybook links the build to the PR.
       - name: Snapshot
-        run: |
-          pr="$(gh pr view --repo "$GITHUB_REPOSITORY" --json number --jq .number -- "$PR_HEAD")"
-          GITHUB_REF="refs/pull/$pr/merge" pnpm pixel-storybook:ci
+        run: GITHUB_REF="refs/pull/$PR_NUMBER/merge" pnpm pixel-storybook:ci
         env:
-          PR_HEAD: ${{ github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch || format('{0}:{1}', github.event.workflow_run.head_repository.owner.login, github.event.workflow_run.head_branch) }}
+          PR_NUMBER: ${{ needs.resolve.outputs.number }}
           PIXEL_KEY: ${{ secrets.PIXEL_KEY }}
           PIXEL_STORYBOOK_DIR: ${{ runner.temp }}/storybook-static
           PIXEL_COMMIT: ${{ github.event.workflow_run.head_sha }}
-          PIXEL_BRANCH: ${{ github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch || format('{0}/{1}', github.event.workflow_run.head_repository.owner.login, github.event.workflow_run.head_branch) }}
+          PIXEL_BRANCH: ${{ github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch || format('fork:{0}/{1}', github.event.workflow_run.head_repository.owner.login, github.event.workflow_run.head_branch) }}
           PIXEL_AUTO_REVIEW: "false"
 
       - name: Set final status
-        if: always()
+        if: ${{ !cancelled() }}
         run: >-
           gh api "repos/$GITHUB_REPOSITORY/statuses/$HEAD_SHA"
           -f state=${{ job.status == 'success' && 'success' || 'failure' }}
           -f context="Pixel Snapshot"
           -f description="${{ job.status == 'success' && 'Snapshot complete' || 'Snapshot failed' }}"
           -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+        env:
+          GH_TOKEN: ${{ github.token }}

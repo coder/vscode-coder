@@ -3,6 +3,13 @@
 // site/scripts/pixelStorybookCi.mjs does. The export map hides these modules.
 import { configure } from "../node_modules/@coder/pixel-storybook/build/config.js";
 import { run } from "../node_modules/@coder/pixel-storybook/build/runner.js";
+import { chromium } from "playwright-core";
+
+// Pull request Storybooks render here next to PIXEL_KEY, so keep Chromium's
+// sandbox on; Playwright turns it off by default. pixel-storybook launches this
+// same chromium instance.
+const launch = chromium.launch.bind(chromium);
+chromium.launch = (options) => launch({ ...options, chromiumSandbox: true });
 
 let buildStatus;
 const realFetch = globalThis.fetch;
