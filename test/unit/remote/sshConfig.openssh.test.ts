@@ -4,20 +4,22 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { promisify } from "node:util";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import {
-	getGitSshConfigPath,
+	getGitForWindowsSshConfigPath,
 	SshConfig,
 	type SshValues,
 } from "@/remote/sshConfig";
 
 import { createMockLogger } from "../../mocks/testHelpers";
+import { type HomeEnv, stubHomeEnv } from "../../utils/platform";
 
 const run = promisify(execFile);
 const sshAvailable = !spawnSync("ssh", ["-V"]).error;
 // Generous for slow CI runners; each ssh -G call is local and fast.
 const TEST_TIMEOUT_MS = 30_000;
+const SSH_RESOLVE_TIMEOUT_MS = 10_000;
 
 const sshValues = (
 	hostname: string,
@@ -39,7 +41,6 @@ const sshValues = (
 let tempDir: string | undefined;
 
 afterEach(async () => {
-	vi.unstubAllEnvs();
 	if (tempDir) {
 		await fs.rm(tempDir, { recursive: true, force: true });
 		tempDir = undefined;
@@ -78,7 +79,7 @@ async function createFixture(includeDirName: string) {
 		/** The host's effective options according to the real ssh. */
 		async resolve(host: string, ssh = "ssh") {
 			const { stdout } = await run(ssh, ["-G", "-F", userConfigPath, host], {
-				timeout: 10_000,
+				timeout: SSH_RESOLVE_TIMEOUT_MS,
 			});
 			return stdout;
 		},
@@ -161,16 +162,7 @@ const windowsSshBuilds =
 		: [];
 const gitSsh = windowsSshBuilds.find((ssh) => ssh.includes("Git"));
 
-type HomeEnv = Partial<Record<"HOME" | "HOMEDRIVE" | "HOMEPATH", string>>;
-
-/** Sets exactly the given home variables, unsetting the others. */
-function stubHomeEnv(env: HomeEnv): void {
-	for (const name of ["HOME", "HOMEDRIVE", "HOMEPATH"] as const) {
-		vi.stubEnv(name, env[name]);
-	}
-}
-
-/** `C:\dir` as Windows sets it for a domain home folder: `C:` and `\dir`. */
+/** `C:\dir` as Windows sets it at logon: `C:` and `\dir`. */
 function homeDriveEnv(dir: string): HomeEnv {
 	return { HOMEDRIVE: dir.slice(0, 2), HOMEPATH: dir.slice(2) };
 }
@@ -182,7 +174,8 @@ interface HomeCase {
 }
 
 // Windows OpenSSH expands ~ from HOME, else the profile. Git for Windows falls
-// back to HOMEDRIVE and HOMEPATH, which a domain home folder such as H:\ sets.
+// back to HOMEDRIVE and HOMEPATH, which Windows sets at logon: the profile by
+// default, a network drive such as H:\ for a domain home folder.
 describe.skipIf(windowsSshBuilds.length === 0)(
 	"include resolution by each Windows ssh build",
 	() => {
@@ -190,6 +183,11 @@ describe.skipIf(windowsSshBuilds.length === 0)(
 		it.each<HomeCase>(
 			windowsSshBuilds.flatMap((sshPath) => [
 				{ sshPath, name: "nothing", env: {} },
+				{
+					sshPath,
+					name: "HOMEDRIVE and HOMEPATH at the profile",
+					env: homeDriveEnv(os.homedir()),
+				},
 				{ sshPath, name: "HOME at the profile", env: { HOME: os.homedir() } },
 				{ sshPath, name: "HOME elsewhere", env: { HOME: elsewhere } },
 				{
@@ -216,7 +214,20 @@ describe.skipIf(windowsSshBuilds.length === 0)(
 			TEST_TIMEOUT_MS,
 		);
 
-		// Without -F, Remote-SSH's default, Git ssh reads only ~/.ssh/config.
+		it.each(windowsSshBuilds)(
+			"%s reads a non-ASCII include path with a non-ASCII HOME",
+			async (sshPath) => {
+				const ssh = await createFixture("Jörg/Code Dir");
+				stubHomeEnv({ HOME: path.dirname(ssh.includeDir) });
+				await ssh.connect("dev.coder.com", "echo dev-wins");
+				expect(
+					await ssh.resolve("coder-vscode.dev.coder.com--user--ws", sshPath),
+				).toContain("proxycommand echo dev-wins");
+			},
+			TEST_TIMEOUT_MS,
+		);
+
+		// Without -F, Remote-SSH's default, Git ssh reads .ssh/config in its own home.
 		it.runIf(gitSsh).each<{ name: string; env: (home: string) => HomeEnv }>([
 			{ name: "HOME", env: (home) => ({ HOME: home }) },
 			{
@@ -233,7 +244,7 @@ describe.skipIf(windowsSshBuilds.length === 0)(
 				const home = path.join(path.dirname(ssh.includeDir), "home");
 				stubHomeEnv(env(home));
 				await ssh.connect("dev.coder.com", "echo dev-wins");
-				const configPath = getGitSshConfigPath();
+				const configPath = getGitForWindowsSshConfigPath();
 				expect(configPath).toBe(path.join(home, ".ssh", "config"));
 				await new SshConfig(configPath!, createMockLogger()).updateInclude(
 					ssh.includeDir,
@@ -242,7 +253,7 @@ describe.skipIf(windowsSshBuilds.length === 0)(
 				const { stdout } = await run(
 					gitSsh!,
 					["-G", "--", "coder-vscode.dev.coder.com--user--ws"],
-					{ timeout: 10_000 },
+					{ timeout: SSH_RESOLVE_TIMEOUT_MS },
 				);
 				expect(stdout).toContain("proxycommand echo dev-wins");
 			},

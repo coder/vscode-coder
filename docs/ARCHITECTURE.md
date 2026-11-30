@@ -55,13 +55,19 @@ Include "~/.local/share/coder.coder-remote/ssh/*.conf"
 # --- END CODER INCLUDE CODER-REMOTE ---
 ```
 
-On Windows, each ssh build expands `~` from a different home, so the include
-gets the absolute path instead, in two spellings: `/C:/...` for Windows
-OpenSSH (before 8.0 it reads no other absolute spelling) and `/c/...` for Git
-for Windows ssh. Each build skips the spelling it cannot match. Without `-F`,
-Git for Windows ssh reads `.ssh/config` in its own home: `HOME`, else
-`HOMEDRIVE` and `HOMEPATH`, which a domain home folder sets, else the profile.
-That file gains the include block too.
+On Windows, Windows OpenSSH expands `~` from `HOME`, else the profile. Git for
+Windows ssh uses `HOME`, else `HOMEDRIVE` and `HOMEPATH`, which Windows sets
+at logon: the profile by default, a network drive such as `H:\` for a domain
+home folder. The include keeps `~/...` when `HOME` is unset and both homes are
+the profile. Otherwise a drive path gets `/C:/...` for Windows OpenSSH (before
+8.0 its only absolute spelling) and `/c/...` for Git for Windows ssh, and each
+build skips the other; a UNC path gets `//server/...`. The default setup
+avoids `/c/...` because Windows OpenSSH reads it as `\c\...` on the current
+drive, a folder any local user can create.
+
+Without `-F`, Git for Windows ssh reads `.ssh/config` in its own home, so that
+file gains the include block too. The extension waits at most 5 seconds for
+it, since a domain home may be on an unreachable share.
 
 The extension writes a `%` left in the include path as `?` because OpenSSH
 9.9 and later expand `%` tokens in `Include` and older versions don't. The

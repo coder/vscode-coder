@@ -82,7 +82,7 @@ const UNSAFE_CHARS_REGEX = /[\r\n\0]/;
 const DRIVE_OR_UNC_PATH_REGEX = /^([a-z]:[\\/]|[\\/]{2}[^\\/])/i;
 
 /** The drive of a forward-slashed Windows path, such as `C:/`. */
-const DRIVE_PREFIX_REGEX = /^([a-z]):\//i;
+const FORWARD_SLASH_DRIVE_REGEX = /^([a-z]):\//i;
 
 /** The drive of an MSYS path, such as `/h` or `/h/dir`. */
 const MSYS_DRIVE_REGEX = /^\/([a-z])(?=\/|$)/i;
@@ -111,14 +111,25 @@ const INCLUDE_MARKERS: BlockMarkers = {
 };
 
 /**
- * The config Git for Windows ssh reads without `-F` when its home is set by
- * the environment: `HOME`, else `HOMEDRIVE` and `HOMEPATH`, which a domain
- * home folder sets (the `env` scheme of its `db_home` default). An MSYS `HOME`
- * like `/h` is `H:\`, where Git mounts drives. Undefined when Git falls back to
- * the profile, off Windows, and for MSYS homes like `/home/jane` under Git's
- * install directory. May be the profile's config under another spelling.
+ * The config Git for Windows ssh reads without `-F`. Undefined off Windows,
+ * when Git uses the profile, and for an MSYS home such as `/home/jane`. May
+ * name the profile's config.
  */
-export function getGitSshConfigPath(): string | undefined {
+export function getGitForWindowsSshConfigPath(): string | undefined {
+	const home = getGitForWindowsHome();
+	return home ? path.win32.join(home, ".ssh", "config") : undefined;
+}
+
+/**
+ * Git for Windows ssh's home as a Windows path:
+ * - `HOME`, where an MSYS drive like `/h` is `H:\`.
+ * - Else `HOMEDRIVE` + `HOMEPATH`, which Windows sets at logon: the profile
+ *   by default, a network drive such as `H:\` for a domain home folder.
+ *
+ * Undefined off Windows, when neither is set (Git uses the profile), and for
+ * an MSYS home such as `/home/jane`.
+ */
+function getGitForWindowsHome(): string | undefined {
 	const { HOME, HOMEDRIVE, HOMEPATH } = process.env;
 	const home =
 		HOME || (HOMEDRIVE && HOMEPATH ? HOMEDRIVE + HOMEPATH : undefined);
@@ -129,15 +140,35 @@ export function getGitSshConfigPath(): string | undefined {
 		MSYS_DRIVE_REGEX,
 		(_, drive: string) => `${drive.toUpperCase()}:\\`,
 	);
-	return DRIVE_OR_UNC_PATH_REGEX.test(windowsHome)
-		? path.win32.join(windowsHome, ".ssh", "config")
+	return DRIVE_OR_UNC_PATH_REGEX.test(windowsHome) ? windowsHome : undefined;
+}
+
+/**
+ * Whether every Windows ssh build expands `~` to the profile. Not when `HOME`
+ * is set, even to the profile, since Windows OpenSSH misreads a non-ASCII one.
+ */
+function windowsSshHomeIsProfile(): boolean {
+	if (process.env.HOME) {
+		return false;
+	}
+	const gitHome = getGitForWindowsHome();
+	const key = (dir: string) => path.win32.resolve(dir).toLowerCase();
+	return gitHome === undefined || key(gitHome) === key(os.homedir());
+}
+
+/** `dir` relative to the home directory, or undefined when outside it. */
+function homeRelativePath(dir: string): string | undefined {
+	const pathApi = process.platform === "win32" ? path.win32 : path.posix;
+	const relative = pathApi.relative(os.homedir(), dir);
+	return relative && !relative.startsWith("..") && !pathApi.isAbsolute(relative)
+		? relative
 		: undefined;
 }
 
 /** `C:/Users/...` as MSYS builds such as Git for Windows spell it: `/c/Users/...`. */
 function toMsysPath(dir: string): string {
 	return dir.replace(
-		DRIVE_PREFIX_REGEX,
+		FORWARD_SLASH_DRIVE_REGEX,
 		(_, drive: string) => `/${drive.toLowerCase()}/`,
 	);
 }
@@ -400,7 +431,11 @@ export class SshConfig {
 		this.logger.debug("Loaded SSH config", this.filePath);
 	}
 
-	/** Regenerate the whole per-deployment file; last-writer-wins. */
+	/**
+	 * Regenerate the whole per-deployment file; last-writer-wins.
+	 * @throws {Error} on invalid values or overrides, a `*.conf` entry that is
+	 * not a regular file, or a failed `stat`, write or rename.
+	 */
 	async update(values: SshValues, overrides?: Record<string, string>) {
 		const block = this.renderDeploymentBlock(values, overrides);
 		this.raw = `${CODER_SSH_CONFIG_HEADER}\n\n${block}`;
@@ -411,6 +446,9 @@ export class SshConfig {
 	 * Keep the shared include first so our options win, removing superseded
 	 * blocks. Read-modify-write with no locking, like the CLI's config-ssh;
 	 * when the include is already in place nothing is written.
+	 * @throws {SshConfigBadFormat} on malformed Coder block markers.
+	 * @throws {Error} on an unrepresentable include path, or a failed read,
+	 * `stat`, write or rename.
 	 */
 	async updateInclude(includeDir: string, safeHostname: string) {
 		const block = this.renderIncludeBlock(this.includeArguments(includeDir));
@@ -489,22 +527,32 @@ export class SshConfig {
 	}
 
 	/**
-	 * `~/...` under the home directory off Windows. Windows gets the absolute
-	 * path, since each build expands `~` from a different home: `/C:/...` for
-	 * Windows OpenSSH (before 8.0 it reads no other absolute spelling) and
-	 * `/c/...` for Git for Windows. Each build skips the one it cannot match.
+	 * How the Include line spells `includeDir`:
+	 * - `~/...` under the home directory; on Windows only when every build's
+	 *   `~` is the profile.
+	 * - Else absolute. A Windows drive path gets `/C:/...` (Windows OpenSSH;
+	 *   before 8.0 its only absolute form) and `/c/...` (Git for Windows), and
+	 *   each build skips the other. A UNC path gets `//server/...` (untested).
+	 *
+	 * Windows OpenSSH reads `/c/...` as `\c\...` on the current drive, which
+	 * any local user can create, so the default setup keeps `~/...`.
 	 */
 	private includeArguments(includeDir: string): string[] {
-		if (process.platform === "win32") {
-			const dir = includeDir.replaceAll("\\", "/");
-			return DRIVE_PREFIX_REGEX.test(dir)
-				? [`/${dir}`, toMsysPath(dir)]
-				: [dir];
+		const isWindows = process.platform === "win32";
+		const relative =
+			!isWindows || windowsSshHomeIsProfile()
+				? homeRelativePath(includeDir)
+				: undefined;
+		if (relative) {
+			return [`~/${relative}`];
 		}
-		const relative = path.relative(os.homedir(), includeDir);
-		return relative && !relative.startsWith("..") && !path.isAbsolute(relative)
-			? [`~/${relative}`]
-			: [includeDir];
+		if (!isWindows) {
+			return [includeDir];
+		}
+		const dir = includeDir.replaceAll("\\", "/");
+		return FORWARD_SLASH_DRIVE_REGEX.test(dir)
+			? [`/${dir}`, toMsysPath(dir)]
+			: [dir];
 	}
 
 	private escapeIncludePath(argument: string): string {
@@ -535,7 +583,8 @@ export class SshConfig {
 				rest = this.removeRange(rest, block);
 			}
 		}
-		return [includeBlock, rest].filter(Boolean).join("\n\n");
+		// Trim like removeRange, so a second call is a no-op.
+		return [includeBlock, rest.trimStart()].filter(Boolean).join("\n\n");
 	}
 
 	private removeRange(raw: string, range: Block): string {

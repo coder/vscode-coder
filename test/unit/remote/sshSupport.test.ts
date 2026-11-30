@@ -7,7 +7,10 @@ import { describe, it, expect, onTestFinished } from "vitest";
 import {
 	computeSshProperties,
 	resolveSshProperties,
+	SshProxyCommandMissingError,
 } from "@/remote/sshSupport";
+
+import { stubPlatform } from "../../utils/platform";
 
 describe.skipIf(spawnSync("ssh", ["-V"]).error)(
 	"resolveSshProperties",
@@ -18,8 +21,8 @@ describe.skipIf(spawnSync("ssh", ["-V"]).error)(
 			onTestFinished(() => fs.rm(dir, { recursive: true, force: true }));
 			const config = path.join(dir, "config");
 			const included = path.join(dir, "included");
-			// The spellings the extension writes on Windows: ~ depends on each
-			// build's home, and Windows OpenSSH before 8.0 reads only /C:/....
+			// The spellings the extension writes on Windows when ssh homes differ:
+			// Windows OpenSSH before 8.0 reads only /C:/... paths.
 			const forward = included.replaceAll("\\", "/");
 			const includeArgs =
 				process.platform === "win32"
@@ -58,21 +61,25 @@ describe.skipIf(spawnSync("ssh", ["-V"]).error)(
 				config,
 				'Include "~/coder-ssh-g-missing/*.conf"\nHost other\n  ProxyCommand coder ssh %h\n',
 			);
-			await expect(
-				resolveSshProperties(undefined, "coder-ws", config),
-			).rejects.toThrow(
-				/^ssh -G resolved no ProxyCommand\n[^]*coder-ssh-g-missing\/\*\.conf matched no files/,
-			);
+			const error = await resolveSshProperties(
+				undefined,
+				"coder-ws",
+				config,
+			).catch((error: unknown) => error);
+			expect(error).toBeInstanceOf(SshProxyCommandMissingError);
+			expect(error).toMatchObject({
+				message: expect.stringMatching(
+					/^ssh -G resolved no ProxyCommand\n[^]*coder-ssh-g-missing\/\*\.conf matched no files/,
+				),
+				// Windows OpenSSH prints paths with doubled backslashes.
+				configFiles: [expect.stringContaining(path.basename(dir))],
+			});
 		});
 	},
 );
 
 it("rejects a Windows batch file without running it", async () => {
-	const realPlatform = process.platform;
-	Object.defineProperty(process, "platform", { value: "win32" });
-	onTestFinished(() => {
-		Object.defineProperty(process, "platform", { value: realPlatform });
-	});
+	stubPlatform("win32");
 	await expect(
 		resolveSshProperties("C:\\wrappers\\ssh.BAT", "coder-ws", undefined),
 	).rejects.toThrow("batch");

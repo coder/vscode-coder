@@ -1,12 +1,36 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { expect } from "vitest";
+import { expect, onTestFinished, vi } from "vitest";
 
 import type * as cp from "node:child_process";
 
 export function isWindows(): boolean {
 	return os.platform() === "win32";
+}
+
+/** Overrides `process.platform` for the rest of the test. */
+export function stubPlatform(platform: NodeJS.Platform): void {
+	const realPlatform = process.platform;
+	Object.defineProperty(process, "platform", { value: platform });
+	onTestFinished(() => {
+		Object.defineProperty(process, "platform", { value: realPlatform });
+	});
+}
+
+/** The variables Windows ssh builds take their home directory from. */
+export type HomeEnv = Partial<
+	Record<"HOME" | "HOMEDRIVE" | "HOMEPATH", string>
+>;
+
+/** Sets exactly the given home variables for the rest of the test. */
+export function stubHomeEnv(env: HomeEnv): void {
+	for (const name of ["HOME", "HOMEDRIVE", "HOMEPATH"] as const) {
+		vi.stubEnv(name, env[name]);
+	}
+	onTestFinished(() => {
+		vi.unstubAllEnvs();
+	});
 }
 
 /**

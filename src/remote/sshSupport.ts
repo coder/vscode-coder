@@ -25,12 +25,29 @@ function matchesHostPattern(host: string, pattern: string): boolean {
 /** Keyed by lowercase directive name, so wrong-cased lookups fail to compile. */
 export type SshProperties = Record<Lowercase<string>, string>;
 
+/** ssh ran but resolved no ProxyCommand, so it never read the Coder config. */
+export class SshProxyCommandMissingError extends Error {
+	/** The config files ssh read, from its `-v` output. */
+	readonly configFiles: string[];
+
+	constructor(verboseOutput: string) {
+		super(`ssh -G resolved no ProxyCommand\n${verboseOutput.trim()}`);
+		this.name = "SshProxyCommandMissingError";
+		this.configFiles = Array.from(
+			verboseOutput.matchAll(/Reading configuration data (.+?)\r?$/gm),
+			(match) => match[1],
+		);
+	}
+}
+
 /**
  * Effective SSH properties for a host as OpenSSH resolves them (`ssh -G`),
  * following Include and Match. Runs `sshPath`, or `ssh` on PATH when unset.
+ * @throws {SshProxyCommandMissingError} when ssh resolves no ProxyCommand,
+ * meaning it never read the Coder config (a different ssh build or home
+ * directory).
  * @throws {Error} when ssh is a Windows batch file (which needs a shell),
- * fails, times out, or resolves no ProxyCommand, meaning it never read the
- * Coder config (a different ssh build or home directory).
+ * fails, or times out.
  */
 export async function resolveSshProperties(
 	sshPath: string | undefined,
@@ -57,7 +74,7 @@ export async function resolveSshProperties(
 		}
 	}
 	if (!properties.proxycommand) {
-		throw new Error(`ssh -G resolved no ProxyCommand\n${stderr.trim()}`);
+		throw new SshProxyCommandMissingError(stderr);
 	}
 	return properties;
 }

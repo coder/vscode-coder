@@ -2,19 +2,11 @@ import { vol } from "memfs";
 import * as fsPromises from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import {
-	afterEach,
-	beforeEach,
-	describe,
-	expect,
-	it,
-	onTestFinished,
-	vi,
-} from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
 	countSubstring,
-	getGitSshConfigPath,
+	getGitForWindowsSshConfigPath,
 	mergeSshConfigValues,
 	parseCoderSshOptions,
 	parseSshConfig,
@@ -25,7 +17,7 @@ import {
 } from "@/remote/sshConfig";
 
 import { createMockLogger } from "../../mocks/testHelpers";
-import { isWindows } from "../../utils/platform";
+import { type HomeEnv, stubHomeEnv, stubPlatform } from "../../utils/platform";
 
 vi.mock("node:fs/promises", async () => {
 	const fs = (await import("memfs")).fs.promises;
@@ -258,6 +250,11 @@ describe("SshConfig.updateInclude", () => {
 	it.each<IncludePositionCase>([
 		{ name: "empty config", existing: "", expected: includeBlock },
 		{
+			name: "user config with leading blank lines",
+			existing: "\n\nHost *",
+			expected: `${includeBlock}\n\nHost *`,
+		},
+		{
 			name: "prepends to user config",
 			existing: "Host *\n  ConnectTimeout 5",
 			expected: `${includeBlock}\n\nHost *\n  ConnectTimeout 5`,
@@ -315,36 +312,23 @@ describe("SshConfig.updateInclude", () => {
 		expect(await readConfig()).toBe(existing);
 	});
 
-	interface IncludePathEscapeCase {
-		dir: string;
-		escaped: string;
-	}
-	it.each<IncludePathEscapeCase>([
-		{
-			dir: "~/.ssh/we[i]rd/*?[dir]",
-			escaped: "~/.ssh/we[[]i]rd/[*][?][[]dir]",
-		},
-		{
-			dir: "C:\\Users\\Jane Doe\\ssh",
-			escaped: "C:/Users/Jane Doe/ssh",
-		},
-	])("escapes $dir", async ({ dir, escaped }) => {
-		await updateInclude("", dir);
-		expect(await readConfig()).toContain(`${escaped}/*.conf"`);
+	it("escapes glob characters in the include path", async () => {
+		await updateInclude("", "~/.ssh/we[i]rd/*?[dir]");
+		expect(await readConfig()).toContain(
+			'Include "~/.ssh/we[[]i]rd/[*][?][[]dir]/*.conf"',
+		);
 	});
 
 	// A tilde swallows home-path quirks that ssh could not read back otherwise.
-	it.skipIf(isWindows())(
-		"writes a home-relative include path with a tilde",
-		async () => {
-			const home = "/home/we[i]rd %user";
-			vi.mocked(os.homedir).mockReturnValue(home);
-			await updateInclude("", `${home}/.local/share/coder.coder-remote/ssh`);
-			expect(await readConfig()).toContain(
-				'Include "~/.local/share/coder.coder-remote/ssh/*.conf"',
-			);
-		},
-	);
+	it("writes a home-relative include path with a tilde", async () => {
+		stubPlatform("linux");
+		const home = "/home/we[i]rd %user";
+		vi.mocked(os.homedir).mockReturnValue(home);
+		await updateInclude("", `${home}/.local/share/coder.coder-remote/ssh`);
+		expect(await readConfig()).toContain(
+			'Include "~/.local/share/coder.coder-remote/ssh/*.conf"',
+		);
+	});
 
 	type InvalidIncludeDir = string;
 	it.each<InvalidIncludeDir>([
@@ -359,23 +343,18 @@ describe("SshConfig.updateInclude", () => {
 	});
 });
 
-/** Sets exactly the given home variables for the rest of the test. */
-function stubHomeEnv(
-	env: Partial<Record<"HOME" | "HOMEDRIVE" | "HOMEPATH", string>>,
-): void {
-	for (const name of ["HOME", "HOMEDRIVE", "HOMEPATH"] as const) {
-		vi.stubEnv(name, env[name]);
-	}
-	onTestFinished(() => {
-		vi.unstubAllEnvs();
-	});
-}
-
-describe.runIf(isWindows())("Windows ssh home and include paths", () => {
+describe("Windows ssh home and include paths", () => {
+	const profile = "C:\\Users\\Jane";
 	const appData = "Users/Jane/AppData/Roaming/coder.coder-remote/ssh";
+	const appDataDir = `C:\\${appData.replaceAll("/", "\\")}`;
+
+	beforeEach(() => {
+		stubPlatform("win32");
+		vi.mocked(os.homedir).mockReturnValue(profile);
+	});
 
 	interface GitConfigCase {
-		env: Partial<Record<"HOME" | "HOMEDRIVE" | "HOMEPATH", string>>;
+		env: HomeEnv;
 		configPath?: string;
 	}
 	it.each<GitConfigCase>([
@@ -399,39 +378,70 @@ describe.runIf(isWindows())("Windows ssh home and include paths", () => {
 		{ env: { HOME: "relative" } },
 	])("Git for Windows ssh reads $configPath with $env", (testCase) => {
 		stubHomeEnv(testCase.env);
-		expect(getGitSshConfigPath()).toBe(testCase.configPath);
+		expect(getGitForWindowsSshConfigPath()).toBe(testCase.configPath);
 	});
 
 	interface WindowsIncludeCase {
 		name: string;
+		env: HomeEnv;
 		dir: string;
 		included: string[];
 	}
+	const bothSpellings = [`/C:/${appData}`, `/c/${appData}`];
 	it.each<WindowsIncludeCase>([
 		{
-			name: "spells a drive path for Windows OpenSSH and Git",
-			dir: `C:\\${appData}`,
-			included: [`/C:/${appData}`, `/c/${appData}`],
+			name: "uses ~ when no home is set",
+			env: {},
+			dir: appDataDir,
+			included: ["~/AppData/Roaming/coder.coder-remote/ssh"],
+		},
+		{
+			name: "uses ~ when HOMEDRIVE and HOMEPATH name the profile",
+			env: { HOMEDRIVE: "c:", HOMEPATH: "\\users\\jane\\" },
+			dir: appDataDir,
+			included: ["~/AppData/Roaming/coder.coder-remote/ssh"],
+		},
+		{
+			name: "spells a drive path for both builds when HOME is set",
+			env: { HOME: profile },
+			dir: appDataDir,
+			included: bothSpellings,
+		},
+		{
+			name: "spells a drive path for both builds with a domain home",
+			env: { HOMEDRIVE: "H:", HOMEPATH: "\\" },
+			dir: appDataDir,
+			included: bothSpellings,
+		},
+		{
+			name: "spells a drive path outside the profile for both builds",
+			env: {},
+			dir: "D:\\coder\\ssh",
+			included: ["/D:/coder/ssh", "/d/coder/ssh"],
 		},
 		{
 			name: "escapes both spellings",
-			dir: "C:\\Users\\J%d [x]\\ssh",
-			included: ["/C:/Users/J?d [[]x]/ssh", "/c/Users/J?d [[]x]/ssh"],
+			env: {},
+			dir: "D:\\J%d [x]\\ssh",
+			included: ["/D:/J?d [[]x]/ssh", "/d/J?d [[]x]/ssh"],
 		},
 		{
 			name: "writes a UNC path once",
+			env: {},
 			dir: "\\\\srv\\share\\ssh",
 			included: ["//srv/share/ssh"],
 		},
-	])("$name", async ({ dir, included }) => {
+	])("$name", async ({ env, dir, included }) => {
+		stubHomeEnv(env);
 		await updateInclude("", dir);
 		expect(await readConfig()).toBe(renderIncludeBlock(...included));
 	});
 });
 
-it.skipIf(isWindows())("reads no extra Git config off Windows", () => {
-	stubHomeEnv({ HOME: "/elsewhere", HOMEDRIVE: "H:", HOMEPATH: "/" });
-	expect(getGitSshConfigPath()).toBeUndefined();
+it("reads no extra Git config off Windows", () => {
+	stubPlatform("linux");
+	stubHomeEnv({ HOME: "/h" });
+	expect(getGitForWindowsSshConfigPath()).toBeUndefined();
 });
 
 describe("persistence", () => {

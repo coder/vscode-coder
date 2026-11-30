@@ -18,6 +18,7 @@ import { extractAgents } from "../api/models";
 import { version as cliVersion } from "../cli/cliExec";
 import {
 	escapeCommandArg,
+	escapeNotificationLinks,
 	escapeProxyCommandPath,
 	lowercase,
 } from "../common/strings";
@@ -65,7 +66,7 @@ import {
 } from "./environment";
 import { migrateAuthToSecretsStorage } from "./migration";
 import {
-	getGitSshConfigPath,
+	getGitForWindowsSshConfigPath,
 	SshConfig,
 	type SshValues,
 	mergeSshConfigValues,
@@ -79,6 +80,7 @@ import { SshProcessMonitor } from "./sshProcess";
 import {
 	computeSshProperties,
 	resolveSshProperties,
+	SshProxyCommandMissingError,
 	type SshProperties,
 } from "./sshSupport";
 import { createManagedPermissions } from "./windowsAcl";
@@ -99,6 +101,9 @@ import type { StartupMode } from "../storage/mementoManager";
 import type { PathResolver } from "../storage/pathResolver";
 import type { SecretsManager, SessionAuth } from "../storage/secretsManager";
 import type { ContextManager } from "../vscode/contextManager";
+
+/** Git's home may be an unreachable share; don't stall the connect on it. */
+const GIT_SSH_CONFIG_TIMEOUT_MS = 5_000;
 
 export interface RemoteDetails extends vscode.Disposable {
 	safeHostname: string;
@@ -994,20 +999,21 @@ export class Remote {
 		await coderConfig.update(sshValues, sshConfigOverrides);
 		const includeDir = this.pathResolver.getSshConfigDir();
 		await sshConfig.updateInclude(includeDir, safeHostname);
-		// Without -F, Git for Windows ssh reads its own home's config, which a
-		// domain home folder moves off the profile even when HOME is unset. When
-		// it is the profile's config, the include is already there: no write.
-		const gitConfigPath = getGitSshConfigPath();
+		// Without -F, Git for Windows ssh reads its own home's config. When that
+		// is the profile's config, the include is already there: no write.
+		const gitConfigPath = getGitForWindowsSshConfigPath();
 		if (!configFile && gitConfigPath) {
 			try {
-				await new SshConfig(gitConfigPath, this.logger).updateInclude(
-					includeDir,
-					safeHostname,
+				await raceWithAbort(
+					new SshConfig(gitConfigPath, this.logger).updateInclude(
+						includeDir,
+						safeHostname,
+					),
+					AbortSignal.timeout(GIT_SSH_CONFIG_TIMEOUT_MS),
 				);
 			} catch (error) {
 				this.logger.warn(
-					"Failed to include the Coder SSH config in",
-					gitConfigPath,
+					`Failed to include the Coder SSH config in ${gitConfigPath}, so Git for Windows ssh will not find Coder hosts`,
 					error,
 				);
 			}
@@ -1020,12 +1026,28 @@ export class Remote {
 				configFile,
 			);
 		} catch (error) {
+			if (error instanceof SshProxyCommandMissingError) {
+				this.warnCoderSshConfigNotRead(includeDir, error.configFiles);
+			}
 			this.logger.warn("ssh -G failed, parsing the SSH config instead", error);
 			return computeSshProperties(
 				parts.sshHost,
 				`${coderConfig.getRaw()}\n${sshConfig.getRaw()}`,
 			);
 		}
+	}
+
+	/** Remote-SSH's ssh ran but missed the include, so the connection will fail. */
+	private warnCoderSshConfigNotRead(
+		includeDir: string,
+		configFiles: string[],
+	): void {
+		const read = configFiles.join(", ") || "no SSH config";
+		void vscode.window.showWarningMessage(
+			escapeNotificationLinks(
+				`Remote-SSH's ssh did not read the Coder SSH config in ${includeDir}, so it cannot reach Coder workspaces. It read ${read}. Check which ssh Remote-SSH uses and its home directory.`,
+			),
+		);
 	}
 
 	/** Stays hidden while every ignored option was already dismissed. */
