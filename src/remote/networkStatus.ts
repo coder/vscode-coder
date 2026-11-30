@@ -10,6 +10,9 @@ const WARNING_BACKGROUND = new vscode.ThemeColor(
 	"statusBarItem.warningBackground",
 );
 
+const NETWORKING_TROUBLESHOOTING_URL =
+	"https://coder.com/docs/admin/networking/troubleshooting";
+
 const CODER_CONNECT_TEXT = "$(globe) Coder Connect";
 
 /** The commands the tooltip links to; no other command link may run. */
@@ -36,6 +39,16 @@ function connectionSummary(network: NetworkInfo): string {
 		.appendText(network.preferred_derp)
 		.appendMarkdown(" relay. Will switch to peer-to-peer when available.")
 		.value;
+}
+
+/**
+ * Relay connections link to the section on why a connection falls back to a
+ * relay. No section covers slow direct connections, so those get the page root.
+ */
+function troubleshootingUrl(network: NetworkInfo): string {
+	return network.p2p
+		? NETWORKING_TROUBLESHOOTING_URL
+		: `${NETWORKING_TROUBLESHOOTING_URL}#common-problems-with-direct-connections`;
 }
 
 function buildStatusText(network: NetworkInfo, isStale: boolean): string {
@@ -138,6 +151,7 @@ export class NetworkStatusReporter {
 				"[$(pulse) Run latency test](command:coder.pingWorkspace) · " +
 					"[$(globe) Run network check](command:coder.netcheck) · " +
 					"[$(gear) Configure threshold](command:workbench.action.openSettings?%22coder.networkThreshold%22)",
+				`[$(book) Troubleshooting guide](${troubleshootingUrl(network)})`,
 			);
 		}
 
