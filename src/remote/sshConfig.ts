@@ -111,6 +111,22 @@ const INCLUDE_MARKERS: BlockMarkers = {
 };
 
 /**
+ * The home OpenSSH reads `.ssh/config` from. Off Windows that is the passwd
+ * entry, which ignores `HOME`, unlike `os.homedir()`.
+ */
+export function getSshHomeDir(): string {
+	if (process.platform === "win32") {
+		return os.homedir();
+	}
+	try {
+		return os.userInfo().homedir;
+	} catch {
+		// No passwd entry, as for some container users.
+		return os.homedir();
+	}
+}
+
+/**
  * The config Git for Windows ssh reads without `-F`. Undefined off Windows,
  * when Git uses the profile, and for an MSYS home such as `/home/jane`. May
  * name the profile's config.
@@ -143,11 +159,14 @@ function getGitForWindowsHome(): string | undefined {
 	return DRIVE_OR_UNC_PATH_REGEX.test(windowsHome) ? windowsHome : undefined;
 }
 
-/**
- * Whether every Windows ssh build expands `~` to the profile. Not when `HOME`
- * is set, even to the profile, since Windows OpenSSH misreads a non-ASCII one.
- */
-function windowsSshHomeIsProfile(): boolean {
+/** Whether every ssh build expands `~` to `os.homedir()`. */
+function sshTildeIsHomeDir(): boolean {
+	if (process.platform !== "win32") {
+		// OpenSSH takes `~` from `HOME` or the passwd entry, by version.
+		return getSshHomeDir() === os.homedir();
+	}
+	// Not when `HOME` is set, even to the profile: Windows OpenSSH misreads a
+	// non-ASCII one.
 	if (process.env.HOME) {
 		return false;
 	}
@@ -528,8 +547,7 @@ export class SshConfig {
 
 	/**
 	 * How the Include line spells `includeDir`:
-	 * - `~/...` under the home directory; on Windows only when every build's
-	 *   `~` is the profile.
+	 * - `~/...` under the home directory, when every build's `~` is that home.
 	 * - Else absolute. A Windows drive path gets `/C:/...` (Windows OpenSSH;
 	 *   before 8.0 its only absolute form) and `/c/...` (Git for Windows), and
 	 *   each build skips the other. A UNC path gets `//server/...` (untested).
@@ -538,15 +556,13 @@ export class SshConfig {
 	 * any local user can create, so the default setup keeps `~/...`.
 	 */
 	private includeArguments(includeDir: string): string[] {
-		const isWindows = process.platform === "win32";
-		const relative =
-			!isWindows || windowsSshHomeIsProfile()
-				? homeRelativePath(includeDir)
-				: undefined;
+		const relative = sshTildeIsHomeDir()
+			? homeRelativePath(includeDir)
+			: undefined;
 		if (relative) {
 			return [`~/${relative}`];
 		}
-		if (!isWindows) {
+		if (process.platform !== "win32") {
 			return [includeDir];
 		}
 		const dir = includeDir.replaceAll("\\", "/");
