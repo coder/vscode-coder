@@ -94,6 +94,9 @@ describe("NetworkStatusReporter tooltip", () => {
 		expect(t).toContain("Run network check");
 		expect(t).toContain("Configure threshold");
 		expect(t).toContain(
+			"%22coder.networkThreshold%22)\n\n[$(book) Troubleshooting guide]",
+		);
+		expect(t).toContain(
 			"[$(book) Troubleshooting guide](https://coder.com/docs/admin/networking/troubleshooting)",
 		);
 	});
@@ -108,7 +111,7 @@ describe("NetworkStatusReporter tooltip", () => {
 		reporter.update(slowRelay, false);
 		reporter.update(slowRelay, false);
 		expect(tooltipOf(bar)).toContain(
-			"(https://coder.com/docs/admin/networking/troubleshooting#common-problems-with-direct-connections)",
+			"[$(book) Troubleshooting guide](https://coder.com/docs/admin/networking/troubleshooting#common-problems-with-direct-connections)",
 		);
 	});
 

@@ -10,7 +10,8 @@
 ### Added
 
 - The slow-connection warning tooltip now links to the networking
-  troubleshooting guide, next to the latency test and network check actions.
+  troubleshooting guide, opening the relay section when connected through a
+  relay.
 
 ## [v1.18.3](https://github.com/coder/vscode-coder/releases/tag/v1.18.3) 2026-11-25
 
