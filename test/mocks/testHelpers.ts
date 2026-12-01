@@ -1642,6 +1642,8 @@ export class MockWorkspacesClient {
 
 	readonly getHost = vi.fn((): string | undefined => TEST_DEPLOYMENT.url);
 
+	readonly reconnectDisconnectedSockets = vi.fn();
+
 	watchAgentMetadata(agentId: string) {
 		const stream: MockMetadataStream = new MockEventStream();
 		this.metadataStreams.set(agentId, stream);

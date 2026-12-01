@@ -35,6 +35,7 @@ interface WorkspacesClient extends AgentMetadataClient {
 	getWorkspaces(
 		request: Parameters<CoderApi["getWorkspaces"]>[0],
 	): Promise<{ readonly workspaces: readonly Workspace[] }>;
+	reconnectDisconnectedSockets(): void;
 }
 
 const LOADING: WorkspaceListStatus = { kind: "loading" };
@@ -247,6 +248,7 @@ export class WorkspaceStore implements vscode.Disposable {
 		}
 		this.unsupportedFilters.clear();
 		this.agentLookup = "stale";
+		this.client.reconnectDisconnectedSockets();
 		return this.reload(this.workspaces);
 	}
 

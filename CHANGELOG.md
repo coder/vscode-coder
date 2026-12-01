@@ -20,6 +20,7 @@
 - Workspace row labels keep the workspace name, Agent badge, and owner separated for assistive technology.
 - Workspaces with many agents no longer scan the whole agent list for each tree row.
 - Agent chat badges survive a temporarily empty workspace list without extra chat lookups. Use **Refresh Workspaces** to check for chat changes.
+- **Refresh Workspaces** resumes live updates, such as agent metadata, that stopped after an unrecoverable connection error, once access is restored.
 
 ## [v1.18.3](https://github.com/coder/vscode-coder/releases/tag/v1.18.3) 2026-11-25
 
