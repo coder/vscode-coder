@@ -33,16 +33,16 @@ jobs:
       pull-requests: read
     outputs:
       number: ${{ steps.pr.outputs.number }}
+      base_sha: ${{ steps.pr.outputs.base_sha }}
     steps:
       - name: Find PR
         id: pr
         run: |
-          number="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 \
-            --json number,headRefOid,headRefName,headRepositoryOwner,baseRefName \
+          gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 \
+            --json number,headRefOid,headRefName,headRepositoryOwner,baseRefName,baseRefOid \
             --jq '[.[] | select(.headRefOid == env.HEAD_SHA)] | select(length == 1) | .[]
               | select(.baseRefName == "main" and .headRepositoryOwner.login == env.HEAD_OWNER and .headRefName == env.HEAD_BRANCH)
-              | .number')"
-          echo "number=$number" >> "$GITHUB_OUTPUT"
+              | "number=\(.number)\nbase_sha=\(.baseRefOid)"' >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
@@ -110,6 +110,7 @@ jobs:
           PIXEL_KEY: ${{ secrets.PIXEL_KEY }}
           PIXEL_STORYBOOK_DIR: ${{ runner.temp }}/storybook-static
           PIXEL_COMMIT: ${{ github.event.workflow_run.head_sha }}
+          PIXEL_BASELINE_COMMIT: ${{ needs.resolve.outputs.base_sha }}
           PIXEL_BRANCH: ${{ github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch || format('fork:{0}/{1}', github.event.workflow_run.head_repository.owner.login, github.event.workflow_run.head_branch) }}
           PIXEL_AUTO_REVIEW: "false"
 
