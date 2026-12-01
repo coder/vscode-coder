@@ -1716,15 +1716,48 @@ export class Commands {
 	}
 
 	private async openRemoteFolder(folder: vscode.Uri): Promise<void> {
+		const reuseWindow = canReuseWindow();
 		const otherWindow = this.duplicateWorkspaceIpc.sendPing(folder.authority);
 		await vscode.commands.executeCommand(
 			"vscode.openFolder",
 			folder,
-			!canReuseWindow(),
+			!reuseWindow,
 		);
+		// Safe after the open: on an exact match VS Code focuses the other window
+		// instead of reloading this one, so this window is still here to close.
 		void otherWindow.then((pong) =>
-			this.notifyIfOpenElsewhere(pong, folder.authority),
+			reuseWindow
+				? this.closeIfOpenElsewhere(pong, folder)
+				: this.notifyIfOpenElsewhere(pong, folder.authority),
 		);
+	}
+
+	private async closeIfOpenElsewhere(
+		pong: PongMessage | undefined,
+		folder: vscode.Uri,
+	): Promise<void> {
+		const otherWindowHasFolder = pong?.workspaceUri === folder.toString();
+		const hasUnsavedChanges = vscode.workspace.textDocuments.some(
+			(doc) => doc.isDirty,
+		);
+		if (!otherWindowHasFolder || hasUnsavedChanges) {
+			this.notifyIfOpenElsewhere(pong, folder.authority);
+			return;
+		}
+		const closeAction = "Close Window";
+		const choice = await vscodeProposed.window.showInformationMessage(
+			"This folder is already open in another window.",
+			{
+				useCustom: true,
+				modal: true,
+				detail: "You can close this window and keep working in the other one.",
+			},
+			closeAction,
+		);
+		if (choice === closeAction) {
+			this.logger.info("Folder is open in another window, closing this one");
+			await vscode.commands.executeCommand("workbench.action.closeWindow");
+		}
 	}
 
 	private notifyIfOpenElsewhere(
