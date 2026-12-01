@@ -56,6 +56,7 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           COMMIT: ${{ inputs.commit }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$*"; exit 1; }
@@ -70,7 +71,7 @@ jobs:
           [[ "${VERSION#v}" == "$PACKAGE_VERSION" ]] || fail "version $VERSION does not match package.json ($PACKAGE_VERSION) at $COMMIT."
 
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
-          echo "Approving releases [$COMMIT]($url/commit/$COMMIT) as $VERSION ([changes from main]($url/compare/main...$COMMIT))." >> "$GITHUB_STEP_SUMMARY"
+          echo "Approving releases [$COMMIT]($url/commit/$COMMIT) as $VERSION (prerelease=$PRERELEASE) ([changes from main]($url/compare/main...$COMMIT))." >> "$GITHUB_STEP_SUMMARY"
 
   # A release is tagged only after a reviewer of the "release-approval" environment approves
   # this job, and it is built and published only once it is tagged.
@@ -241,16 +242,31 @@ jobs:
         id: verify
         env:
           VERSION: ${{ inputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           set -euo pipefail
           fail() { echo "::error::$*"; exit 1; }
 
           vsix="$(jq -r .name package.json)-${VERSION#v}.vsix"
+          file="$RUNNER_TEMP/vsix/$vsix"
+          # Otherwise unzip and a registry could read different copies of an entry.
+          [[ -z "$(unzip -Z1 "$file" | sort -f | uniq -di)" ]] || fail "$vsix has duplicate entries."
+
           expected="$(jq -c --arg version "${VERSION#v}" '{publisher, name, version: $version}' package.json)"
-          actual="$(unzip -p "$RUNNER_TEMP/vsix/$vsix" extension/package.json | jq -c '{publisher, name, version}')"
+          actual="$(unzip -p "$file" extension/package.json | jq -c '{publisher, name, version}')"
           [[ "$actual" == "$expected" ]] || fail "$vsix declares $actual, not $expected."
 
-          vsce="$(yq -r '.importers["."].devDependencies["@vscode/vsce"].version' pnpm-lock.yaml)"
+          # The registries take the identity and channel from extension.vsixmanifest, and
+          # vsce publish --pre-release only checks that the PreRelease property exists.
+          expected="$(jq -c --arg prerelease "$PRERELEASE" '. + {target: null, prerelease: ($prerelease == "true")}' <<<"$expected")"
+          actual="$(unzip -p "$file" extension.vsixmanifest | yq -p xml -o json '.PackageManifest.Metadata' | jq -c '{
+            publisher: .Identity."+@Publisher", name: .Identity."+@Id", version: .Identity."+@Version", target: .Identity."+@TargetPlatform",
+            prerelease: ([[.Properties.Property] | flatten[] | select(."+@Id" == "Microsoft.VisualStudio.Code.PreRelease") | ."+@Value"] == ["true"])
+          }')"
+          [[ "$actual" == "$expected" ]] || fail "The vsixmanifest of $vsix declares $actual, not $expected."
+
+          # pnpm-lock.yaml starts with a document that locks pnpm itself.
+          vsce="$(yq -r '.importers["."].devDependencies["@vscode/vsce"].version | select(. != null)' pnpm-lock.yaml)"
           vsce="${vsce%%(*}"
           [[ "$vsce" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Unexpected vsce version '$vsce' in pnpm-lock.yaml."
 

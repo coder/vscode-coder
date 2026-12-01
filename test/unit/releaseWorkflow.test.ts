@@ -133,10 +133,12 @@ describe.skipIf(process.platform === "win32")("release workflow", () => {
 	});
 
 	describe("request", () => {
-		it("links the commit to approve in the summary", () => {
-			expect(run("request", stable)).toMatchObject({
+		it("links the commit to approve and its channel in the summary", () => {
+			expect(run("request", preview)).toMatchObject({
 				status: 0,
-				summary: expect.stringContaining(`/commit/${stable.commit}`),
+				summary: expect.stringContaining(
+					`/commit/${preview.commit}) as v1.0.3 (prerelease=true)`,
+				),
 			});
 		});
 
@@ -286,55 +288,138 @@ describe.skipIf(process.platform === "win32")("release workflow", () => {
 				path.join(dir, "package.json"),
 				JSON.stringify({ publisher: "coder", name: "coder-remote" }),
 			);
+			// pnpm locks itself in a document before the dependencies.
 			fs.writeFileSync(
 				path.join(dir, "pnpm-lock.yaml"),
-				"importers:\n  .:\n    devDependencies:\n      '@vscode/vsce':\n        specifier: ^4.1.1\n        version: 4.1.1(supports-color@8.1.1)\n",
+				`---
+lockfileVersion: '9.0'
+---
+importers:
+  .:
+    devDependencies:
+      '@vscode/vsce':
+        specifier: ^4.1.1
+        version: 4.1.1(supports-color@8.1.1)
+`,
 			);
 		});
 
-		/** Packs a VSIX named for the release, holding the given manifest. */
-		function packVsix(release: Release, manifest: object): void {
+		/** An extension.vsixmanifest like vsce writes, with `PreRelease` if given. */
+		function vsixManifest(identity: string, preRelease?: string): string {
+			const property = preRelease
+				? `<Property Id="Microsoft.VisualStudio.Code.PreRelease" Value="${preRelease}" />`
+				: "";
+			return `<?xml version="1.0" encoding="utf-8"?>
+<PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011">
+	<Metadata>
+		<Identity Language="en-US" Id="coder-remote" Publisher="coder" ${identity} />
+		<Properties>
+			<Property Id="Microsoft.VisualStudio.Code.Engine" Value="^1.95.0" />
+			${property}
+		</Properties>
+	</Metadata>
+</PackageManifest>`;
+		}
+
+		/** Packs the VSIX vsce would build for the release, with `files` replaced. */
+		function packVsix(release: Release, files: Record<string, string> = {}) {
+			const version = release.version.slice(1);
+			const entries = {
+				"extension/package.json": JSON.stringify({
+					publisher: "coder",
+					name: "coder-remote",
+					version,
+				}),
+				"extension.vsixmanifest": vsixManifest(
+					`Version="${version}"`,
+					release.prerelease ? "true" : undefined,
+				),
+				...files,
+			};
 			const source = path.join(dir, "vsix-source");
-			fs.mkdirSync(path.join(source, "extension"), { recursive: true });
-			fs.writeFileSync(
-				path.join(source, "extension", "package.json"),
-				JSON.stringify(manifest),
+			for (const [name, content] of Object.entries(entries)) {
+				fs.mkdirSync(path.join(source, path.dirname(name)), {
+					recursive: true,
+				});
+				fs.writeFileSync(path.join(source, name), content);
+			}
+			const vsix = path.join(
+				dir,
+				"runner-temp",
+				"vsix",
+				`coder-remote-${version}.vsix`,
 			);
-			const target = path.join(dir, "runner-temp", "vsix");
-			fs.mkdirSync(target, { recursive: true });
-			execFileSync(
-				"zip",
-				[
-					"-qr",
-					path.join(target, `coder-remote-${release.version.slice(1)}.vsix`),
-					"extension",
-				],
-				{ cwd: source },
-			);
+			fs.mkdirSync(path.dirname(vsix), { recursive: true });
+			execFileSync("zip", ["-q", vsix, ...Object.keys(entries)], {
+				cwd: source,
+			});
 		}
 
 		it("passes main's vsce version on for a matching VSIX", () => {
-			packVsix(stable, {
-				publisher: "coder",
-				name: "coder-remote",
-				version: "1.0.2",
-			});
+			packVsix(stable);
 			expect(run("verify", stable)).toMatchObject({
 				status: 0,
 				outputs: "vsix=coder-remote-1.0.2.vsix\nvsce-version=4.1.1",
 			});
 		});
 
-		it("rejects a VSIX whose manifest the build changed", () => {
-			packVsix(stable, {
-				publisher: "coder",
-				name: "coder-remote",
-				version: "99.0.0",
-			});
+		it("passes a pre-release VSIX", () => {
+			packVsix(preview);
+			expect(run("verify", preview)).toMatchObject({ status: 0 });
+		});
+
+		interface AlteredVsix {
+			change: string;
+			file: string;
+			content: string;
+		}
+
+		it.each<AlteredVsix>([
+			{
+				change: "package.json version",
+				file: "extension/package.json",
+				content:
+					'{"publisher":"coder","name":"coder-remote","version":"9.9.9"}',
+			},
+			{
+				change: "vsixmanifest version",
+				file: "extension.vsixmanifest",
+				content: vsixManifest('Version="9.9.9"'),
+			},
+			{
+				change: "target platform",
+				file: "extension.vsixmanifest",
+				content: vsixManifest('Version="1.0.2" TargetPlatform="linux-x64"'),
+			},
+			{
+				change: "pre-release channel",
+				file: "extension.vsixmanifest",
+				content: vsixManifest('Version="1.0.2"', "true"),
+			},
+			{
+				change: "duplicate manifest",
+				file: "Extension.vsixmanifest",
+				content: "<PackageManifest/>",
+			},
+		])("rejects a VSIX with a $change", ({ file, content }) => {
+			packVsix(stable, { [file]: content });
 			expect(run("verify", stable)).toMatchObject({
 				status: 1,
-				log: expect.stringMatching(/declares/),
+				log: expect.stringMatching(/::error::.*coder-remote-1\.0\.2\.vsix/),
 			});
 		});
+
+		it.each([undefined, "false"])(
+			"rejects a pre-release VSIX with PreRelease %s",
+			(preRelease) => {
+				packVsix(preview, {
+					"extension.vsixmanifest": vsixManifest('Version="1.0.3"', preRelease),
+				});
+				expect(run("verify", preview)).toMatchObject({
+					status: 1,
+					log: expect.stringMatching(/vsixmanifest .* declares/),
+				});
+			},
+		);
 	});
 });
