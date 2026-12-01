@@ -90,8 +90,9 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
-      # The static server follows symlinks, so serve regular files and
-      # directories only.
+      # serve-handler follows symlinked directories in a request path, which
+      # would let the PR's Storybook read files such as /proc/self/environ.
+      # Serve regular files and directories only.
       - name: Reject symlinks
         run: |
           if find "$RUNNER_TEMP/storybook-static" ! -type f ! -type d | grep -q .; then
