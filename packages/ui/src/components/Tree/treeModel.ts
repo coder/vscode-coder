@@ -18,6 +18,8 @@ export type TreeNode = TreeNodeLabel & {
 	readonly tooltip?: ReactNode;
 	readonly action?: ReactNode;
 	readonly className?: string;
+	/** Runs on a plain click or Enter, like a native tree item's `command`. */
+	readonly onOpen?: () => void;
 	readonly children?: readonly TreeNode[];
 };
 

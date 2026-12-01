@@ -39,6 +39,7 @@ export type WorkspaceCommands = Pick<
 	ReturnType<typeof useWorkspaces>["api"],
 	| "login"
 	| "openWorkspace"
+	| "openAppStatus"
 	| "viewInDashboard"
 	| "runAgentDiagnostic"
 	| "runWorkspaceAction"
@@ -93,14 +94,20 @@ export function WorkspacesPanel({
 		({ value }) => value === state?.filter,
 	)?.label;
 	const agentWorkspaces = new Set(state?.agentWorkspaceIds ?? []);
+	const expanded = new Set(expandedIds);
 	const watched: string[] = [];
 
 	const nodes: readonly TreeNode[] = workspaces.map((workspace) => {
 		const agents = workspaceAgents(workspace);
+		const agentIds = new Set(agents.map((agent) => agent.id));
+		// An agent whose parent is not listed shows at the top level.
+		const byParent = Map.groupBy(agents, ({ parent_id }) =>
+			parent_id && agentIds.has(parent_id) ? parent_id : null,
+		);
 		const agentNode = (agent: WorkspaceAgent, visible: boolean): TreeNode => {
 			const metadataId = `metadata:${agent.id}`;
-			const childrenVisible = visible && expandedIds.includes(agent.id);
-			if (childrenVisible && expandedIds.includes(metadataId)) {
+			const childrenVisible = visible && expanded.has(agent.id);
+			if (childrenVisible && expanded.has(metadataId)) {
 				watched.push(agent.id);
 			}
 			const name = agent.name || "Unknown";
@@ -113,10 +120,17 @@ export function WorkspacesPanel({
 					<AgentActions workspaceId={workspace.id} agent={agent} api={api} />
 				),
 				children: [
-					...appStatusNodes(agent),
-					...agents
-						.filter((child) => child.parent_id === agent.id)
-						.map((child) => agentNode(child, childrenVisible)),
+					...appStatusNodes(agent, (app, status) =>
+						api.openAppStatus({
+							workspaceId: workspace.id,
+							agentId: agent.id,
+							appId: app.id,
+							statusId: status.id,
+						}),
+					),
+					...(byParent.get(agent.id) ?? []).map((child) =>
+						agentNode(child, childrenVisible),
+					),
 					{
 						id: metadataId,
 						label: "Metadata",
@@ -126,13 +140,9 @@ export function WorkspacesPanel({
 				],
 			};
 		};
-		const children = agents
-			.filter(
-				(agent) =>
-					!agent.parent_id ||
-					!agents.some((parent) => parent.id === agent.parent_id),
-			)
-			.map((agent) => agentNode(agent, expandedIds.includes(workspace.id)));
+		const children = (byParent.get(null) ?? []).map((agent) =>
+			agentNode(agent, expanded.has(workspace.id)),
+		);
 		const name = workspace.name || "Unknown";
 		const hasAgentChat = agentWorkspaces.has(workspace.id);
 		const pendingAction = state?.pendingActions?.[workspace.id];

@@ -495,6 +495,14 @@ describe("cliExec", () => {
 			);
 		});
 
+		const target = {
+			name: "AI Agent",
+			command,
+			workspaceOwner: "other",
+			workspaceName: "ws",
+			agentName: "secondary",
+		};
+
 		it.each([
 			{ cliVersion: "2.29.0", ttyArgs: [] },
 			{ cliVersion: "2.34.0", ttyArgs: ["--tty"] },
@@ -504,11 +512,7 @@ describe("cliExec", () => {
 				vi.stubEnv("CODER_SESSION_TOKEN", "host-token");
 				const env = appEnv(cliVersion);
 
-				cliExec.openAppStatusTerminal(env, {
-					name: "AI Agent",
-					command,
-					workspace_name: "ws",
-				});
+				cliExec.openAppStatusTerminal(env, target);
 
 				expect(vscode.window.createTerminal).toHaveBeenCalledWith({
 					name: "AI Agent",
@@ -519,8 +523,8 @@ describe("cliExec", () => {
 						"--use-keyring=false",
 						"ssh",
 						...ttyArgs,
-						"ws",
 						"--",
+						"other/ws.secondary",
 						command,
 					],
 					env: expect.not.objectContaining({
@@ -536,8 +540,8 @@ describe("cliExec", () => {
 			(workspaceName) => {
 				expect(() =>
 					cliExec.openAppStatusTerminal(appEnv("2.34.0"), {
-						command,
-						workspace_name: workspaceName,
+						...target,
+						workspaceName,
 					}),
 				).toThrow(/Cannot use this workspace name/);
 				expect(vscode.window.createTerminal).not.toHaveBeenCalled();

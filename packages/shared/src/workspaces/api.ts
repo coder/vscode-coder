@@ -9,6 +9,7 @@ import { defineCommand, defineNotification } from "../ipc/protocol";
 
 import type {
 	AgentDiagnosticParams,
+	OpenAppStatusParams,
 	OpenWorkspaceParams,
 	SetFilterParams,
 	ViewInDashboardParams,
@@ -28,6 +29,7 @@ export const WorkspacesApi = {
 	ready: defineCommand<void>("ready"),
 	login: defineCommand<void>("login"),
 	openWorkspace: defineCommand<OpenWorkspaceParams>("openWorkspace"),
+	openAppStatus: defineCommand<OpenAppStatusParams>("openAppStatus"),
 	viewInDashboard: defineCommand<ViewInDashboardParams>("viewInDashboard"),
 	runAgentDiagnostic:
 		defineCommand<AgentDiagnosticParams>("runAgentDiagnostic"),

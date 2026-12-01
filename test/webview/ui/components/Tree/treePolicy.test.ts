@@ -29,6 +29,13 @@ const row = (id: string, from: TreeModel = model): TreeRowModel => {
 	if (!found) throw new Error(`Expected row ${id}.`);
 	return found;
 };
+const OPENER = row(
+	"opener",
+	createTreeModel(
+		[{ id: "opener", label: "Opener", onOpen: () => undefined }],
+		new Set(),
+	),
+);
 
 const NO_MODIFIERS: TreeModifiers = {
 	ctrlKey: false,
@@ -71,6 +78,7 @@ const keyboard = (overrides: Partial<KeyboardCommandInput> = {}) =>
 
 const FOCUS_PARENT = { type: "focus", id: "parent" };
 const TOGGLE_PARENT = { type: "toggle", id: "parent", recursive: false };
+const OPEN = { type: "open", id: "opener" };
 /** Selects replace the selection and keep hidden rows unless told otherwise. */
 const select = (
 	id: string,
@@ -168,6 +176,12 @@ describe("pointerCommands", () => {
 			}),
 		).toEqual([select("parent", { range: true, preserveHidden: false })]);
 	});
+
+	it("opens on the first click only", () => {
+		const commands = [{ type: "focus", id: "opener" }, select("opener")];
+		expect(pointer({ row: OPENER })).toEqual([...commands, OPEN]);
+		expect(pointer({ row: OPENER, detail: 2 })).toEqual(commands);
+	});
 });
 
 describe("keyboardCommands", () => {
@@ -240,6 +254,16 @@ describe("keyboardCommands", () => {
 		expect(keyboard({ key: " " }).commands).toEqual([TOGGLE_PARENT]);
 		expect(keyboard({ key: " ", row: row("child") }).commands).toEqual([
 			select("child"),
+		]);
+	});
+
+	it("opens on Enter but not on Space", () => {
+		expect(keyboard({ key: "Enter", row: OPENER }).commands).toEqual([
+			select("opener"),
+			OPEN,
+		]);
+		expect(keyboard({ key: " ", row: OPENER }).commands).toEqual([
+			select("opener"),
 		]);
 	});
 

@@ -95,6 +95,14 @@ describe("Tree keyboard navigation", () => {
 		expect(selectedRows()).toEqual(["Bravo"]);
 	});
 
+	it("opens a row on Enter and on a click", () => {
+		const onOpen = vi.fn();
+		navTree({ nodes: [{ id: "open", label: "Open", onOpen }] });
+		press("Enter", { from: "Open" });
+		clickRow("Open");
+		expect(onOpen).toHaveBeenCalledTimes(2);
+	});
+
 	it("only selects on Enter under doubleClick", () => {
 		navTree({ expandedIds: [], expandMode: "doubleClick" });
 		press("Enter", { from: "Beta" });

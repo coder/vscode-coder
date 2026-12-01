@@ -13,6 +13,14 @@
   troubleshooting guide, opening the relay section when connected through a
   relay.
 
+### Fixed
+
+- Open an app's latest status in the Workspaces panel with a click or Enter to return to its terminal session or see its details.
+- App statuses in the legacy workspace tree views open on the workspace's owner and the agent that reported them.
+- Workspace row labels keep the workspace name, Agent badge, and owner separated for assistive technology.
+- Workspaces with many agents no longer scan the whole agent list for each tree row.
+- Agent chat badges survive a temporarily empty workspace list without extra chat lookups. Use **Refresh Workspaces** to check for chat changes.
+
 ## [v1.18.3](https://github.com/coder/vscode-coder/releases/tag/v1.18.3) 2026-11-25
 
 > **Note:** The Coder sidebar has a new Workspaces panel, and some SSH options

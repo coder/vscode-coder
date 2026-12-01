@@ -3,7 +3,7 @@ import { stat } from "node:fs/promises";
 import { promisify } from "node:util";
 import * as vscode from "vscode";
 
-import { validateIdentifier } from "../common/validation";
+import { validateAgentName, validateIdentifier } from "../common/validation";
 import { isAbortError } from "../error/abort";
 import { toError } from "../error/normalize";
 import { type CliFeatureSet } from "../featureSet";
@@ -167,25 +167,34 @@ export function ping(env: CliEnv, workspaceName: string): vscode.Terminal {
 	});
 }
 
+/** An app status to open, and the workspace agent its app runs on. */
+export interface AppStatusTarget {
+	readonly name: string;
+	/** Without one, the status opens as a message instead of a terminal. */
+	readonly command?: string;
+	readonly workspaceOwner: string;
+	readonly workspaceName: string;
+	readonly agentName: string;
+}
+
 /**
- * Open a terminal that runs `coder ssh <workspace> -- <command>` with no
- * local shell in between; typing the command into a local shell would let the
- * deployment run local code.
+ * Open a terminal that runs `coder ssh -- <owner/workspace.agent> <command>`
+ * with no local shell in between; typing the command into a local shell would
+ * let the deployment run local code.
  */
 export function openAppStatusTerminal(
 	env: CliEnv & { featureSet: CliFeatureSet },
-	app: { name?: string; command: string; workspace_name: string },
+	app: AppStatusTarget & { readonly command: string },
 ): void {
-	const workspaceName = validateIdentifier(
-		app.workspace_name,
-		"workspace name",
-	);
+	const owner = validateIdentifier(app.workspaceOwner, "workspace owner");
+	const workspace = validateIdentifier(app.workspaceName, "workspace name");
+	const agent = validateAgentName(app.agentName);
 	const args = [
 		...getGlobalFlags(env.configs, env.auth),
 		"ssh",
 		...(env.featureSet.sshTty ? ["--tty"] : []),
-		workspaceName,
 		"--",
+		`${owner}/${workspace}.${agent}`,
 		app.command,
 	];
 	vscode.window

@@ -56,6 +56,7 @@ export type TreeCommand =
 	| RowCommand<"select", SelectOptions>
 	| RowCommand<"toggle", { readonly recursive: boolean }>
 	| RowCommand<"typeahead", { readonly key: string }>
+	| RowCommand<"open">
 	| {
 			readonly type: "dismiss";
 			readonly clearSelection: boolean;
@@ -117,6 +118,7 @@ const selectCommand = (
 	preserveHidden: true,
 	...options,
 });
+const openCommand = (id: string): TreeCommand => ({ type: "open", id });
 const toggleCommand = (id: string, recursive = false): TreeCommand => ({
 	type: "toggle",
 	id,
@@ -178,9 +180,14 @@ export function pointerCommands(
 		source === "row" &&
 		row.expanded !== undefined &&
 		(expandMode === "singleClick" ? detail <= 1 : detail === 2);
-	return togglesBody
-		? [focusCommand(id), selectCommand(id), toggle]
-		: [focusCommand(id), selectCommand(id)];
+	// A double click opens once, on its first click.
+	const opens = source === "row" && row.node.onOpen && detail <= 1;
+	return [
+		focusCommand(id),
+		selectCommand(id),
+		...(togglesBody ? [toggle] : []),
+		...(opens ? [openCommand(id)] : []),
+	];
 }
 
 /** The commands a key press means, plus who keeps the event afterwards. */
@@ -264,7 +271,12 @@ export function keyboardCommands(input: KeyboardCommandInput): KeyboardOutcome {
 			const select = selectCommand(id, { toggle: selectionModifier });
 			const alsoToggles =
 				row.expanded !== undefined && input.expandMode === "singleClick";
-			return outcome(alsoToggles ? [select, toggleCommand(id)] : [select]);
+			const opens = row.node.onOpen && !selectionModifier;
+			return outcome([
+				select,
+				...(alsoToggles ? [toggleCommand(id)] : []),
+				...(opens ? [openCommand(id)] : []),
+			]);
 		}
 		case " ":
 			// A leaf has nothing to toggle, so Space selects it instead.

@@ -7,6 +7,8 @@ import { WorkspaceStore } from "@/webviews/workspaces/workspaceStore";
 import {
 	agent,
 	agentMetadata,
+	app,
+	appStatus,
 	PENDING_METADATA,
 	REPORTED_METADATA,
 	workspace,
@@ -59,6 +61,7 @@ function setup() {
 	void store.markSessionRestored();
 	const commands = {
 		login: vi.fn(() => Promise.resolve()),
+		openAppStatus: vi.fn(() => Promise.resolve()),
 		openWorkspaceFromSidebar: vi.fn(() => Promise.resolve()),
 		openWorkspaceInDashboard: vi.fn(() => Promise.resolve()),
 		pingWorkspace: vi.fn(() => Promise.resolve()),
@@ -300,6 +303,54 @@ describe("WorkspacesPanelProvider", () => {
 		expect(h.commands.openWorkspaceFromSidebar).toHaveBeenCalledWith(
 			expect.objectContaining({ name: "dev", owner_name: "alice" }),
 			agentName && expect.objectContaining({ name: agentName }),
+		);
+	});
+
+	it("opens only a listed app status on its own workspace and agent", async () => {
+		const bob = workspace({
+			id: "ws-bob",
+			name: "dev",
+			owner_name: "bob",
+			agents: [
+				agent({ id: "primary" }),
+				agent({
+					id: "secondary",
+					name: "worker",
+					apps: [
+						app({
+							id: "app",
+							command: "attach",
+							statuses: [appStatus({ id: "status", message: "Working" })],
+						}),
+					],
+				}),
+			],
+		});
+		const h = await shown([alice(), bob]);
+		const params = {
+			workspaceId: "ws-bob",
+			agentId: "secondary",
+			appId: "app",
+			statusId: "status",
+		};
+		await h.send(WorkspacesApi.openAppStatus, params);
+		expect(h.commands.openAppStatus).toHaveBeenCalledWith({
+			workspaceOwner: "bob",
+			workspaceName: "dev",
+			agentName: "worker",
+			command: "attach",
+			name: "Working",
+		});
+		for (const other of [
+			{ workspaceId: "workspace-1" },
+			{ agentId: "primary" },
+			{ statusId: "expired" },
+		]) {
+			await h.send(WorkspacesApi.openAppStatus, { ...params, ...other });
+		}
+		expect(h.commands.openAppStatus).toHaveBeenCalledOnce();
+		expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
+			"App status is no longer available",
 		);
 	});
 

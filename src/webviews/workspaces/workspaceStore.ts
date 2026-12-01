@@ -97,10 +97,9 @@ export class WorkspaceStore implements vscode.Disposable {
 	private filter: WorkspaceFilter = DEFAULT_WORKSPACE_FILTER;
 	private workspaces: readonly Workspace[] = [];
 	private listedAt: number | undefined;
-	private agentWorkspaceIds: readonly string[] = [];
-	private agentLookupSupported = true;
-	/** The workspaces the last Agent lookup covered; it runs again when they change. */
-	private agentLookupKey: string | undefined;
+	/** Whether each workspace has an Agent chat, from the last lookup. */
+	private agentChats = new Map<string, boolean>();
+	private agentLookup: "fresh" | "stale" | "unsupported" = "stale";
 	private status = LOADING;
 	/** Agents the webview is showing, listed or not. */
 	private requestedAgents: readonly string[] = [];
@@ -128,6 +127,9 @@ export class WorkspaceStore implements vscode.Disposable {
 
 	public get state(): WorkspacesState {
 		const session = this.sessionState.current;
+		const agentWorkspaceIds = this.workspaces
+			.map((workspace) => workspace.id)
+			.filter((id) => this.agentChats.get(id));
 		return {
 			capabilities: {
 				authenticated: session.kind === "signedIn",
@@ -138,9 +140,7 @@ export class WorkspaceStore implements vscode.Disposable {
 			status: this.status,
 			metadata: this.agents.metadata,
 			...(this.listedAt === undefined ? {} : { listedAt: this.listedAt }),
-			...(this.agentWorkspaceIds.length
-				? { agentWorkspaceIds: this.agentWorkspaceIds }
-				: {}),
+			...(agentWorkspaceIds.length ? { agentWorkspaceIds } : {}),
 			...(this.acting.size
 				? { pendingActions: Object.fromEntries(this.acting) }
 				: {}),
@@ -184,7 +184,7 @@ export class WorkspaceStore implements vscode.Disposable {
 		}
 		this.filter = filter;
 		this.listedAt = undefined;
-		this.forgetAgentLookup();
+		this.clearAgentChats();
 		return this.reload();
 	}
 
@@ -246,7 +246,7 @@ export class WorkspaceStore implements vscode.Disposable {
 			return this.settled;
 		}
 		this.unsupportedFilters.clear();
-		this.forgetAgentLookup();
+		this.agentLookup = "stale";
 		return this.reload(this.workspaces);
 	}
 
@@ -297,6 +297,7 @@ export class WorkspaceStore implements vscode.Disposable {
 				this.unsupportedFilters.add(this.filter);
 				this.filter = DEFAULT_WORKSPACE_FILTER;
 				this.listedAt = undefined;
+				this.clearAgentChats();
 				this.setList([], LOADING);
 				return this.list(token);
 			}
@@ -323,12 +324,12 @@ export class WorkspaceStore implements vscode.Disposable {
 		token: vscode.CancellationToken,
 	): Promise<void> {
 		const workspaceIds = workspaces.map((workspace) => workspace.id);
-		const key = workspaceIds.toSorted().join(",");
 		if (
-			!this.agentLookupSupported ||
-			key === this.agentLookupKey ||
+			!this.visible ||
 			workspaceIds.length === 0 ||
-			!this.visible
+			this.agentLookup === "unsupported" ||
+			(this.agentLookup === "fresh" &&
+				workspaceIds.every((id) => this.agentChats.has(id)))
 		) {
 			return;
 		}
@@ -338,8 +339,10 @@ export class WorkspaceStore implements vscode.Disposable {
 			if (token.isCancellationRequested) {
 				return;
 			}
-			this.agentLookupKey = key;
-			this.agentWorkspaceIds = workspaceIds.filter((id) => Boolean(chats[id]));
+			this.agentChats = new Map(
+				workspaceIds.map((id) => [id, Boolean(chats[id])]),
+			);
+			this.agentLookup = "fresh";
 			this.publish();
 		} catch (error) {
 			if (token.isCancellationRequested) {
@@ -350,8 +353,8 @@ export class WorkspaceStore implements vscode.Disposable {
 				status === HttpStatusCode.FORBIDDEN ||
 				status === HttpStatusCode.NOT_FOUND
 			) {
-				this.agentLookupSupported = false;
-				this.agentWorkspaceIds = [];
+				this.agentLookup = "unsupported";
+				this.agentChats.clear();
 				this.publish();
 			} else {
 				this.logger.warn("Failed to look up Agent workspaces:", error);
@@ -359,10 +362,10 @@ export class WorkspaceStore implements vscode.Disposable {
 		}
 	}
 
-	/** Look up Agent workspaces on the next list, even if refused before. */
-	private forgetAgentLookup(): void {
-		this.agentLookupSupported = true;
-		this.agentLookupKey = undefined;
+	/** Drop the badges; look up again next list, even if refused before. */
+	private clearAgentChats(): void {
+		this.agentChats.clear();
+		this.agentLookup = "stale";
 	}
 
 	/**
@@ -392,9 +395,6 @@ export class WorkspaceStore implements vscode.Disposable {
 
 	private setList(workspaces: readonly Workspace[], status = READY): void {
 		this.workspaces = workspaces;
-		this.agentWorkspaceIds = this.agentWorkspaceIds.filter((id) =>
-			workspaces.some((workspace) => workspace.id === id),
-		);
 		this.status = status;
 		void this.watchListedAgents();
 		this.publish();
@@ -423,8 +423,7 @@ export class WorkspaceStore implements vscode.Disposable {
 	private handleSessionChange(): void {
 		this.unsupportedFilters.clear();
 		this.listedAt = undefined;
-		this.forgetAgentLookup();
-		this.agentWorkspaceIds = [];
+		this.clearAgentChats();
 		this.requestedAgents = [];
 		this.acting.clear();
 		if (!this.filters.includes(this.filter)) {

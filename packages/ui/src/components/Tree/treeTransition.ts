@@ -506,6 +506,8 @@ export function transitionTree(
 				currentKey = NO_SELECTION_KEY;
 				setAnchor(undefined);
 				break;
+			case "open":
+				break;
 		}
 	}
 	return { state: nextState, selection, expandedIds, focusTree };

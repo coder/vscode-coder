@@ -4,7 +4,12 @@ import { formatDistanceToNowStrict } from "date-fns";
 import { RowHover } from "./RowHover";
 import { formatStatus, StatusDot } from "./StatusDot";
 
-import type { AgentMetadataState, WorkspaceAgent } from "@repo/shared";
+import type {
+	AgentMetadataState,
+	WorkspaceAgent,
+	WorkspaceApp,
+	WorkspaceAppStatus,
+} from "@repo/shared";
 
 function agentStatus(agent: WorkspaceAgent): string {
 	if (agent.status !== "connected") {
@@ -41,7 +46,10 @@ export function AgentRow({ agent }: { agent: WorkspaceAgent }) {
 	);
 }
 
-export function appStatusNodes(agent: WorkspaceAgent): readonly TreeNode[] {
+export function appStatusNodes(
+	agent: WorkspaceAgent,
+	onOpen: (app: WorkspaceApp, status: WorkspaceAppStatus) => void,
+): readonly TreeNode[] {
 	return agent.apps.flatMap((app) => {
 		if (app.statuses.length === 0) {
 			return [];
@@ -56,6 +64,7 @@ export function appStatusNodes(agent: WorkspaceAgent): readonly TreeNode[] {
 			{
 				id: `app-status:${app.id}`,
 				textValue: text,
+				onOpen: () => onOpen(app, status),
 				label: (
 					<span className="workspace-label">
 						<StatusDot status={status.state} />
