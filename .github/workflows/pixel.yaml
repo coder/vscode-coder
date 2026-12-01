@@ -4,22 +4,16 @@ name: Pixel
 # PIXEL_KEY. When this workflow finishes, pixel-snapshot.yaml snapshots the
 # uploaded Storybook from the default branch.
 on:
-  push:
-    branches:
-      - main
-
   pull_request:
-
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 cache-mode: read
 
-# Cancel superseded PR runs; main pushes each get their own group.
+# Cancel superseded runs of the same pull request.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
@@ -27,7 +21,7 @@ jobs:
     name: Build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    if: github.repository_owner == 'coder' && github.event_name == 'pull_request'
+    if: github.repository_owner == 'coder'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,26 +38,3 @@ jobs:
           path: storybook-static/
           if-no-files-found: error
           retention-days: 1
-
-  snapshot:
-    name: Snapshot
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    if: github.repository_owner == 'coder' && github.event_name != 'pull_request'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Setup pnpm, Node.js, and dependencies
-        uses: ./.github/actions/pnpm-setup
-
-      - name: Install Chromium
-        uses: ./.github/actions/playwright-chromium
-
-      # Builds the Storybook (buildCommand in pixel.jsonc) and snapshots it.
-      - name: Snapshot
-        run: pnpm pixel-storybook:ci
-        env:
-          PIXEL_KEY: ${{ secrets.PIXEL_KEY }}
-          # Auto-approve on mainline to avoid blocking CI after squash merges.
-          PIXEL_AUTO_REVIEW: ${{ github.ref == 'refs/heads/main' }}
