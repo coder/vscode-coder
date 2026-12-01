@@ -1792,15 +1792,34 @@ export class Commands {
 	}
 
 	private async openRemoteFolder(folder: vscode.Uri): Promise<void> {
+		const reuseWindow = canReuseWindow();
 		const otherWindow = this.duplicateWorkspaceIpc.sendPing(folder.authority);
 		await vscode.commands.executeCommand(
 			"vscode.openFolder",
 			folder,
-			!canReuseWindow(),
+			!reuseWindow,
 		);
 		void otherWindow.then((pong) =>
-			this.notifyIfOpenElsewhere(pong, folder.authority),
+			reuseWindow
+				? this.closeIfOpenElsewhere(pong, folder)
+				: this.notifyIfOpenElsewhere(pong, folder.authority),
 		);
+	}
+
+	private async closeIfOpenElsewhere(
+		pong: PongMessage | undefined,
+		folder: vscode.Uri,
+	): Promise<void> {
+		const otherWindowHasFolder = pong?.workspaceUri === folder.toString();
+		const hasUnsavedChanges = vscode.workspace.textDocuments.some(
+			(doc) => doc.isDirty,
+		);
+		if (otherWindowHasFolder && !hasUnsavedChanges) {
+			this.logger.info("Folder is open in another window, closing this one");
+			await vscode.commands.executeCommand("workbench.action.closeWindow");
+		} else {
+			this.notifyIfOpenElsewhere(pong, folder.authority);
+		}
 	}
 
 	private notifyIfOpenElsewhere(

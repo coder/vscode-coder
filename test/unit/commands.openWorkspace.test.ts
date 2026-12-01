@@ -149,6 +149,14 @@ describe("openWorkspace", () => {
 });
 
 describe("opening a workspace that is open in another window", () => {
+	const TARGET = vscode.Uri.from({
+		scheme: "vscode-remote",
+		authority: CURSOR,
+		path: FOLDER,
+	}).toString();
+	const LOCAL_FOLDERS = [{ uri: vscode.Uri.file("/local") }];
+	const CLOSE_WINDOW = "workbench.action.closeWindow";
+
 	beforeEach(() => {
 		vi.clearAllMocks();
 		useEditor("cursor");
@@ -156,20 +164,27 @@ describe("opening a workspace that is open in another window", () => {
 
 	async function openFromWindow({
 		folders = [],
+		textDocuments = [],
+		workspaceUri,
 		choice,
 	}: {
 		folders?: unknown[];
+		textDocuments?: unknown[];
+		workspaceUri?: string;
 		choice?: string;
 	}): Promise<void> {
 		const previous = { ...vscode.workspace };
-		Object.assign(vscode.workspace, { workspaceFolders: folders });
+		Object.assign(vscode.workspace, {
+			workspaceFolders: folders,
+			textDocuments,
+		});
 		onTestFinished(() => {
 			Object.assign(vscode.workspace, previous);
 		});
 		vi.mocked(vscode.window.showInformationMessage).mockResolvedValueOnce(
 			choice as never,
 		);
-		const pong = { type: "pong", id: "1", sessionId: "other" };
+		const pong = { type: "pong", id: "1", sessionId: "other", workspaceUri };
 		const sendPing = vi.fn().mockResolvedValue(pong);
 		await openFromSidebar([CURSOR], {
 			services: { getDuplicateWorkspaceIpc: { sendPing } },
@@ -180,7 +195,7 @@ describe("opening a workspace that is open in another window", () => {
 		{ label: "this window when it has no folder", folders: [], reuse: true },
 		{
 			label: "a new window when this one has a folder",
-			folders: [{ uri: vscode.Uri.file("/local") }],
+			folders: LOCAL_FOLDERS,
 			reuse: false,
 		},
 	])("opens without a folder in $label", async ({ folders, reuse }) => {
@@ -191,6 +206,40 @@ describe("opening a workspace that is open in another window", () => {
 				"vscode.newWindow",
 				{ remoteAuthority: CURSOR, reuseWindow: reuse },
 			),
+		);
+	});
+
+	it("closes this empty window when another has the folder open", async () => {
+		await openFromWindow({ workspaceUri: TARGET });
+
+		await vi.waitFor(() =>
+			expect(vscode.commands.executeCommand).toHaveBeenCalledWith(CLOSE_WINDOW),
+		);
+		expect(vscode.window.showInformationMessage).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		{ label: "the other window is an older version", state: {} },
+		{
+			label: "the other window has another folder",
+			state: { workspaceUri: `${TARGET}-other` },
+		},
+		{
+			label: "this window has a folder",
+			state: { workspaceUri: TARGET, folders: LOCAL_FOLDERS },
+		},
+		{
+			label: "this window has unsaved changes",
+			state: { workspaceUri: TARGET, textDocuments: [{ isDirty: true }] },
+		},
+	])("keeps this window and offers choices when $label", async ({ state }) => {
+		await openFromWindow(state);
+
+		await vi.waitFor(() =>
+			expect(vscode.window.showInformationMessage).toHaveBeenCalled(),
+		);
+		expect(vscode.commands.executeCommand).not.toHaveBeenCalledWith(
+			CLOSE_WINDOW,
 		);
 	});
 });

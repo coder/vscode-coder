@@ -261,6 +261,7 @@ export const commands = {
 export const workspace = {
 	getConfiguration: vi.fn(), // your helpers override this
 	workspaceFolders: [] as unknown[],
+	textDocuments: [] as unknown[],
 	workspaceFile: undefined as Uri | undefined,
 	fs: {
 		readFile: vi.fn(),
