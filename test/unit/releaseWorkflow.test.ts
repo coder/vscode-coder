@@ -54,7 +54,7 @@ describe.skipIf(process.platform === "win32")("release workflow", () => {
 		stable = commitRelease("v1.0.2", false);
 		preview = commitRelease("v1.0.3", true);
 		git("update-ref", "refs/remotes/origin/main", stable.commit);
-		git("update-ref", "refs/remotes/origin/preview", preview.commit);
+		git("update-ref", "refs/remotes/origin/release/preview", preview.commit);
 	});
 
 	afterEach(() => {
@@ -240,11 +240,18 @@ describe.skipIf(process.platform === "win32")("release workflow", () => {
 			});
 		});
 
-		it("rejects a pre-release that left every branch while awaiting approval", () => {
-			git("update-ref", "-d", "refs/remotes/origin/preview");
+		it("allows a pre-release from main", () => {
+			expect(run("tag", { ...stable, prerelease: true })).toMatchObject({
+				status: 0,
+			});
+		});
+
+		it("rejects a pre-release that is not on main or a release branch", () => {
+			git("update-ref", "-d", "refs/remotes/origin/release/preview");
+			git("update-ref", "refs/remotes/origin/feature", preview.commit);
 			expect(run("tag", preview)).toMatchObject({
 				status: 1,
-				log: expect.stringMatching(/not on a branch/),
+				log: expect.stringMatching(/not on main or a release\/\* branch/),
 			});
 		});
 

@@ -12,7 +12,7 @@ on:
         required: true
         type: string
       commit:
-        description: "Full SHA of the commit to release: on main, or on any branch for a pre-release"
+        description: "Full SHA of the commit to release: on main, or on a release/* branch for a pre-release"
         required: true
         type: string
       prerelease:
@@ -37,8 +37,8 @@ env:
   PRE_RELEASE_FLAG: ${{ inputs.prerelease && '--pre-release' || '' }}
 
 jobs:
-  # The package job runs the approved commit's scripts, so the approver reviews that exact
-  # commit, linked from this job's summary, not a branch tip.
+  # The package job runs the approved commit's scripts and local actions, so the approver reviews
+  # that exact commit, linked from this job's summary, not a branch tip.
   validate:
     name: Check the request
     runs-on: ubuntu-24.04
@@ -116,9 +116,11 @@ jobs:
           fi
 
           if [[ "$PRERELEASE" == "true" ]]; then
-            [[ -n "$(git branch --remotes --contains "$COMMIT" 2>/dev/null)" ]] || fail "$COMMIT is not on a branch of $GITHUB_REPOSITORY."
+            # Rulesets let only maintainers and admins create release branches, and changing one takes
+            # a reviewed pull request, as on main.
+            [[ -n "$(git branch --remotes --contains "$COMMIT" --list origin/main 'origin/release/*' 2>/dev/null)" ]] || fail "$COMMIT is not on main or a release/* branch."
           else
-            git merge-base --is-ancestor "$COMMIT" "$GITHUB_SHA" || fail "$COMMIT is not on main. Only a pre-release can come from another branch."
+            git merge-base --is-ancestor "$COMMIT" "$GITHUB_SHA" || fail "$COMMIT is not on main. Only a pre-release can come from a release/* branch."
             # Pre-releases from branches are squash-merged, so only the latest release on main must
             # be an ancestor.
             previous="$(git tag --merged "$GITHUB_SHA" --list 'v*' --sort=-version:refname | grep -E -m 1 '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)"
