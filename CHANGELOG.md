@@ -5,6 +5,14 @@
      from published versions since it shows up in the VS Code extension changelog
      tab and is confusing to users. Add it back between releases if needed. -->
 
+## Unreleased
+
+### Changed
+
+- When a workspace is already open in another window, **Open Without Folder**
+  now uses the current window if it has no folder open, instead of opening
+  another window.
+
 ## [v1.18.5](https://github.com/coder/vscode-coder/releases/tag/v1.18.5) 2026-12-09
 
 ### Added
