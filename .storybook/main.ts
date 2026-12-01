@@ -1,10 +1,9 @@
 import babel from "@rolldown/plugin-babel";
+import { defineMain } from "@storybook/react-vite/node";
 import { reactCompilerPreset } from "@vitejs/plugin-react";
 import { mergeConfig } from "vite";
 
-import type { StorybookConfig } from "@storybook/react-vite";
-
-const config: StorybookConfig = {
+export default defineMain({
 	stories: ["../packages/*/src/**/*.stories.@(ts|tsx)"],
 	addons: [
 		"@storybook/addon-a11y",
@@ -22,6 +21,4 @@ const config: StorybookConfig = {
 			plugins: [babel({ presets: [reactCompilerPreset()] })],
 		});
 	},
-};
-
-export default config;
+});

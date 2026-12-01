@@ -115,10 +115,13 @@ const preview: Preview = {
 		root?.style.removeProperty("min-height");
 	},
 	afterEach: fitRootToPortals,
+	initialGlobals: {
+		theme: "dark",
+		uiStyle: "modern",
+	},
 	globalTypes: {
 		theme: {
 			description: "Global theme for components",
-			defaultValue: "dark",
 			toolbar: {
 				title: "Theme",
 				icon: "circlehollow",
@@ -141,7 +144,6 @@ const preview: Preview = {
 		},
 		uiStyle: {
 			description: "packages/ui styling baseline",
-			defaultValue: "modern",
 			toolbar: {
 				title: "UI style",
 				icon: "beaker",
