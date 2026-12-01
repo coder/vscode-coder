@@ -24,6 +24,8 @@
 - When a workspace is already open in another window, **Open Without Folder**
   now uses the current window if it has no folder open, instead of opening
   another window.
+- Opening a dev container that is already open in another window now offers
+  the same choices as opening a workspace.
 
 ### Fixed
 

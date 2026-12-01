@@ -1305,11 +1305,6 @@ export class Commands {
 		const type = localWorkspaceFolder ? "dev-container" : "attached-container";
 		const target = `${type}+${devContainer}@${remoteAuthority}`;
 
-		let newWindow = true;
-		if (!vscode.workspace.workspaceFolders?.length) {
-			newWindow = false;
-		}
-
 		const { entries } = await this.recentlyOpened();
 		const authority = this.reusableAuthority(entries, target);
 
@@ -1317,14 +1312,12 @@ export class Commands {
 
 		// Only set the memento when opening a new folder
 		await this.mementoManager.setStartupMode("start");
-		await vscode.commands.executeCommand(
-			"vscode.openFolder",
+		await this.openRemoteFolder(
 			vscode.Uri.from({
 				scheme: "vscode-remote",
 				authority,
 				path: devContainerFolder,
 			}),
-			newWindow,
 		);
 	}
 
@@ -1731,11 +1724,6 @@ export class Commands {
 			agent.name,
 		);
 
-		let newWindow = true;
-		// Open in the existing window if no workspaces are open.
-		if (!vscode.workspace.workspaceFolders?.length) {
-			newWindow = false;
-		}
 		if (!folderPath && useDefaultDirectory) {
 			folderPath = agent.expanded_directory;
 		}
@@ -1773,19 +1761,6 @@ export class Commands {
 		// Only set the memento when opening a new folder/window
 		await this.mementoManager.setStartupMode("start");
 
-		// Best-effort check for an already-connected window. Runs in the
-		// background so it never delays openFolder.
-		this.duplicateWorkspaceIpc
-			.sendPing(remoteAuthority)
-			.then((pong) => {
-				if (pong) {
-					this.showMultiWindowNotification(pong, remoteAuthority);
-				}
-			})
-			.catch((err: unknown) => {
-				this.logger.error(`IPC ping failed for ${remoteAuthority}`, err);
-			});
-
 		this.logger.info("Opening remote workspace", {
 			remoteAuthority,
 			workspace: `${workspace.owner_name}/${workspace.name}`,
@@ -1794,25 +1769,47 @@ export class Commands {
 		});
 
 		if (folderPath) {
-			await vscode.commands.executeCommand(
-				"vscode.openFolder",
+			await this.openRemoteFolder(
 				vscode.Uri.from({
 					scheme: "vscode-remote",
 					authority: remoteAuthority,
 					path: folderPath,
 				}),
-				// Open this in a new window!
-				newWindow,
 			);
 			return { status: "opened", handoff: "folder" };
 		}
 
+		const otherWindow = this.duplicateWorkspaceIpc.sendPing(remoteAuthority);
 		// This opens the workspace without an active folder opened.
 		await vscode.commands.executeCommand("vscode.newWindow", {
-			remoteAuthority: remoteAuthority,
-			reuseWindow: !newWindow,
+			remoteAuthority,
+			reuseWindow: canReuseWindow(),
 		});
+		void otherWindow.then((pong) =>
+			this.notifyIfOpenElsewhere(pong, remoteAuthority),
+		);
 		return { status: "opened", handoff: "empty_window" };
+	}
+
+	private async openRemoteFolder(folder: vscode.Uri): Promise<void> {
+		const otherWindow = this.duplicateWorkspaceIpc.sendPing(folder.authority);
+		await vscode.commands.executeCommand(
+			"vscode.openFolder",
+			folder,
+			!canReuseWindow(),
+		);
+		void otherWindow.then((pong) =>
+			this.notifyIfOpenElsewhere(pong, folder.authority),
+		);
+	}
+
+	private notifyIfOpenElsewhere(
+		pong: PongMessage | undefined,
+		remoteAuthority: string,
+	): void {
+		if (pong) {
+			this.showMultiWindowNotification(pong, remoteAuthority);
+		}
 	}
 
 	// VS Code may dismiss a non-modal info message without resolving the
