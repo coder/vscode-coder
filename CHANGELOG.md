@@ -12,6 +12,8 @@
 - When a workspace is already open in another window, **Open Without Folder**
   now uses the current window if it has no folder open, instead of opening
   another window.
+- Opening a dev container that is already open in another window now offers
+  the same choices as opening a workspace.
 
 ## [v1.18.5](https://github.com/coder/vscode-coder/releases/tag/v1.18.5) 2026-12-09
 

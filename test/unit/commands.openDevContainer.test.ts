@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as vscode from "vscode";
 
 import { createTestCommands } from "../mocks/commands";
 import {
@@ -34,10 +35,14 @@ const LEGACY = authorityFor("vscode");
  */
 async function openDevContainer(
 	recents: string[],
+	services?: Record<string, unknown>,
 ): Promise<string | undefined> {
 	new MockConfigurationProvider();
 	mockRecentlyOpened(recents, FOLDER);
-	const commands = createTestCommands({ baseUrl: "https://dev.coder.com" });
+	const commands = createTestCommands({
+		baseUrl: "https://dev.coder.com",
+		services,
+	});
 	await commands.openDevContainer(
 		"foo",
 		"bar",
@@ -66,5 +71,22 @@ describe("openDevContainer", () => {
 		},
 	])("reopens the devcontainer on $label", async ({ recents, expected }) => {
 		expect(await openDevContainer(recents)).toBe(expected);
+	});
+
+	it("says when the devcontainer is open in another window", async () => {
+		const sendPing = vi
+			.fn()
+			.mockResolvedValue({ type: "pong", id: "1", sessionId: "other" });
+
+		await openDevContainer([], { getDuplicateWorkspaceIpc: { sendPing } });
+
+		expect(sendPing).toHaveBeenCalledWith(CURSOR);
+		await vi.waitFor(() =>
+			expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(
+				"This workspace is already open in another window.",
+				"Duplicate Window",
+				"Open Without Folder",
+			),
+		);
 	});
 });
