@@ -19,6 +19,12 @@
   including options that used to stop the connection, are skipped with a
   warning. To keep any of them, add them to `coder.sshConfig`.
 
+### Changed
+
+- When a workspace is already open in another window, **Open Without Folder**
+  now uses the current window if it has no folder open, instead of opening
+  another window.
+
 ### Fixed
 
 - On Linux and macOS, workspaces connect when `HOME` points somewhere other

@@ -1835,7 +1835,7 @@ export class Commands {
 				} else if (choice === openEmptyAction) {
 					await vscode.commands.executeCommand("vscode.newWindow", {
 						remoteAuthority,
-						reuseWindow: false,
+						reuseWindow: canReuseWindow(),
 					});
 				}
 			})
@@ -1846,6 +1846,10 @@ export class Commands {
 				);
 			});
 	}
+}
+
+function canReuseWindow(): boolean {
+	return !vscode.workspace.workspaceFolders?.length;
 }
 
 function recordOpenResult(

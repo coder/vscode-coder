@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import * as vscode from "vscode";
 
 import {
@@ -40,12 +40,19 @@ const DEVIN = "ssh-remote+coder-devin.dev.coder.com--foo--bar.main";
  */
 async function openFromSidebar(
 	recents: string[],
-	path = FOLDER,
-	kind?: "folder" | "workspaceFile",
+	{
+		path = FOLDER,
+		kind,
+		services,
+	}: {
+		path?: string;
+		kind?: "folder" | "workspaceFile";
+		services?: Record<string, unknown>;
+	} = {},
 ): Promise<string | undefined> {
 	new MockConfigurationProvider();
 	mockRecentlyOpened(recents, path, kind);
-	const commands = createTestCommands({ baseUrl: BASE_URL });
+	const commands = createTestCommands({ baseUrl: BASE_URL, services });
 	const { AgentTreeItem } = await import("@/workspace/workspacesProvider");
 	await commands.openFromSidebar(
 		new AgentTreeItem(
@@ -122,11 +129,10 @@ describe("openWorkspace", () => {
 
 	it("reopens a multi-root workspace on the host its file used", async () => {
 		expect(
-			await openFromSidebar(
-				[LEGACY],
-				"/home/foo/project.code-workspace",
-				"workspaceFile",
-			),
+			await openFromSidebar([LEGACY], {
+				path: "/home/foo/project.code-workspace",
+				kind: "workspaceFile",
+			}),
 		).toBe(LEGACY);
 	});
 
@@ -139,6 +145,53 @@ describe("openWorkspace", () => {
 	it("does not ask between one folder recorded on both hosts", async () => {
 		expect(await openFromLink([CURSOR, LEGACY])).toBe(CURSOR);
 		expect(vscode.window.showQuickPick).not.toHaveBeenCalled();
+	});
+});
+
+describe("opening a workspace that is open in another window", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		useEditor("cursor");
+	});
+
+	async function openFromWindow({
+		folders = [],
+		choice,
+	}: {
+		folders?: unknown[];
+		choice?: string;
+	}): Promise<void> {
+		const previous = { ...vscode.workspace };
+		Object.assign(vscode.workspace, { workspaceFolders: folders });
+		onTestFinished(() => {
+			Object.assign(vscode.workspace, previous);
+		});
+		vi.mocked(vscode.window.showInformationMessage).mockResolvedValueOnce(
+			choice as never,
+		);
+		const pong = { type: "pong", id: "1", sessionId: "other" };
+		const sendPing = vi.fn().mockResolvedValue(pong);
+		await openFromSidebar([CURSOR], {
+			services: { getDuplicateWorkspaceIpc: { sendPing } },
+		});
+	}
+
+	it.each([
+		{ label: "this window when it has no folder", folders: [], reuse: true },
+		{
+			label: "a new window when this one has a folder",
+			folders: [{ uri: vscode.Uri.file("/local") }],
+			reuse: false,
+		},
+	])("opens without a folder in $label", async ({ folders, reuse }) => {
+		await openFromWindow({ folders, choice: "Open Without Folder" });
+
+		await vi.waitFor(() =>
+			expect(vscode.commands.executeCommand).toHaveBeenCalledWith(
+				"vscode.newWindow",
+				{ remoteAuthority: CURSOR, reuseWindow: reuse },
+			),
+		);
 	});
 });
 
