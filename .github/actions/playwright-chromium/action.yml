@@ -27,6 +27,13 @@ runs:
       shell: bash
       run: timeout 5m pnpm exec playwright-core install chromium
 
+    # Ubuntu 24.04 blocks the unprivileged user namespaces that Chromium's sandbox
+    # needs. The runner is a throwaway VM whose user already has passwordless sudo.
+    - name: Allow Chromium's sandbox
+      if: runner.os == 'Linux'
+      shell: bash
+      run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
     - name: Save Chromium cache
       if: inputs.save-cache == 'true' && steps.restore.outputs.cache-hit != 'true'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
