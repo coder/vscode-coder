@@ -37,34 +37,13 @@ export interface SshValues {
 }
 
 /**
- * Restricts the Coder-managed config directory and the files it generates.
- * A config without one is not Coder-managed, so it is written untouched.
+ * Windows ACL repair for the Coder config directory and the files it holds.
+ * Elsewhere file modes are enough, so there is none.
  */
 export interface ManagedPermissions {
 	prepareDirectory(directory: string): Promise<void>;
 	secure(filePath: string): Promise<void>;
 }
-
-/** Injectable for tests. */
-export interface FileSystem {
-	mkdir: typeof mkdir;
-	readFile: typeof readFile;
-	readdir: typeof readdir;
-	rename: typeof rename;
-	stat: typeof stat;
-	unlink: typeof unlink;
-	writeFile: typeof writeFile;
-}
-
-const defaultFileSystem: FileSystem = {
-	mkdir,
-	readFile,
-	readdir,
-	rename,
-	stat,
-	unlink,
-	writeFile,
-};
 
 /** An SSH config key at the start of a line, e.g. "ConnectTimeout". */
 const SSH_KEY_REGEX = /^[a-zA-Z0-9-]+/;
@@ -425,326 +404,331 @@ export function mergeSshConfigValues(
 	return merged;
 }
 
-export class SshConfig {
-	private readonly filePath: string;
-	private readonly fileSystem: FileSystem;
-	private readonly logger: Logger;
-	private raw: string | undefined;
-	/** Marks this file as Coder-managed; absent for the user's own config. */
-	private readonly permissions: ManagedPermissions | undefined;
+/** The generated per-deployment file. */
+export interface CoderSshConfigFile {
+	path: string;
+	/** Windows ACL repair for the file and its directory; undefined elsewhere. */
+	permissions?: ManagedPermissions;
+}
 
-	constructor(
-		filePath: string,
-		logger: Logger,
-		fileSystem: FileSystem = defaultFileSystem,
-		permissions?: ManagedPermissions,
-	) {
-		this.filePath = filePath;
-		this.logger = logger;
-		this.fileSystem = fileSystem;
-		this.permissions = permissions;
+/** The deployment's `Host` block. */
+export interface CoderSshHost {
+	values: SshValues;
+	/** Applied over `values`; an empty value removes the option. */
+	overrides?: Record<string, string>;
+}
+
+/** The directory that holds the per-deployment files. */
+export interface CoderSshInclude {
+	dir: string;
+	/** Selects the legacy block this deployment wrote, to remove it. */
+	safeHostname: string;
+}
+
+/** The file's content, or `""` when it does not exist. */
+export async function readSshConfig(filePath: string): Promise<string> {
+	try {
+		return await readFile(filePath, "utf-8");
+	} catch (error) {
+		if (hasErrorCode(error, "ENOENT")) {
+			return "";
+		}
+		throw error;
 	}
+}
 
-	async load() {
-		this.raw = await this.read();
-		this.logger.debug("Loaded SSH config", this.filePath);
+/**
+ * Regenerate the whole per-deployment file; last writer wins.
+ * @returns the written content.
+ * @throws {Error} on invalid values or overrides, a `*.conf` entry that is
+ * not a regular file, or a failed `stat`, write or rename.
+ */
+export async function writeCoderSshConfig(
+	file: CoderSshConfigFile,
+	host: CoderSshHost,
+	logger: Logger,
+): Promise<string> {
+	const raw = `${CODER_SSH_CONFIG_HEADER}\n\n${renderHostBlock(host)}`;
+	await writeSshConfig(file.path, raw, logger, file.permissions);
+	return raw;
+}
+
+/**
+ * Put the shared include first so Coder's options win, removing superseded
+ * blocks. Read-modify-write with no locking, like the CLI's config-ssh; when
+ * the include is already in place nothing is written.
+ * @returns the file's resulting content.
+ * @throws {SshConfigBadFormat} on malformed Coder block markers.
+ * @throws {Error} on an unrepresentable include path, or a failed read,
+ * `stat`, write or rename.
+ */
+export async function includeCoderSshConfig(
+	filePath: string,
+	include: CoderSshInclude,
+	logger: Logger,
+): Promise<string> {
+	const block = renderIncludeBlock(include.dir);
+	const raw = await readSshConfig(filePath);
+	const updated = mergeInclude(filePath, raw, block, include.safeHostname);
+	if (updated !== raw) {
+		await writeSshConfig(filePath, updated, logger);
+		logger.debug("Including SSH config dir", include.dir);
 	}
+	return updated;
+}
 
-	/**
-	 * Regenerate the whole per-deployment file; last-writer-wins.
-	 * @throws {Error} on invalid values or overrides, a `*.conf` entry that is
-	 * not a regular file, or a failed `stat`, write or rename.
-	 */
-	async update(values: SshValues, overrides?: Record<string, string>) {
-		const block = this.renderDeploymentBlock(values, overrides);
-		this.raw = `${CODER_SSH_CONFIG_HEADER}\n\n${block}`;
-		await this.save();
-	}
+function renderHostBlock({ values, overrides = {} }: CoderSshHost): string {
+	validateSshConfigOptions({ ...values });
+	validateSshConfigOptions(overrides);
+	const { Host, ...defaults } = values;
+	const config = mergeSshConfigValues(defaults, overrides);
+	const options = Object.keys(config)
+		.sort()
+		.filter((key) => config[key] !== "")
+		.map((key) => `  ${key} ${config[key]}`);
+	return [`Host ${Host}`, ...options].join("\n");
+}
 
-	/**
-	 * Keep the shared include first so our options win, removing superseded
-	 * blocks. Read-modify-write with no locking, like the CLI's config-ssh;
-	 * when the include is already in place nothing is written.
-	 * @throws {SshConfigBadFormat} on malformed Coder block markers.
-	 * @throws {Error} on an unrepresentable include path, or a failed read,
-	 * `stat`, write or rename.
-	 */
-	async updateInclude(includeDir: string, safeHostname: string) {
-		const block = this.renderIncludeBlock(this.includeArguments(includeDir));
-		const raw = await this.read();
-		this.raw = this.mergeInclude(raw, block, safeHostname);
-		if (this.raw !== raw) {
-			await this.save();
-			this.logger.debug("Including SSH config dir", includeDir);
+function mergeInclude(
+	filePath: string,
+	raw: string,
+	includeBlock: string,
+	safeHostname: string,
+): string {
+	let rest = raw;
+	for (const markers of [
+		INCLUDE_MARKERS,
+		legacyDeploymentMarkers(safeHostname),
+	]) {
+		const block = findBlock(filePath, rest, markers);
+		if (block) {
+			rest = removeRange(rest, block);
 		}
 	}
+	// Trim like removeRange, so a second call is a no-op.
+	return [includeBlock, rest.trimStart()].filter(Boolean).join("\n\n");
+}
 
-	public getRaw() {
-		if (this.raw === undefined) {
-			throw new Error("SshConfig is not loaded. Try sshConfig.load()");
-		}
+function renderIncludeBlock(dir: string): string {
+	const patterns = includeArguments(dir).map(
+		(argument) => `"${escapeIncludePath(argument)}/*${SSH_CONFIG_EXT}"`,
+	);
+	return [
+		INCLUDE_MARKERS.start,
+		"# Managed by the Coder extension for VS Code and its forks.",
+		"# Moves back to the top on connect; override options via coder.sshConfig.",
+		`Include ${patterns.join(" ")}`,
+		INCLUDE_MARKERS.end,
+	].join("\n");
+}
 
-		return this.raw;
+/**
+ * How the Include line spells `dir`:
+ * - `~/...` under the home directory, when every build's `~` is that home.
+ * - Else absolute. A Windows drive path gets `/C:/...` (Windows OpenSSH;
+ *   before 8.0 its only absolute form) and `/c/...` (Git for Windows), and
+ *   each build skips the other. A UNC path gets `//server/...` (untested).
+ *
+ * Windows OpenSSH reads `/c/...` as `\c\...` on the current drive, which any
+ * local user can create, so the default setup keeps `~/...`.
+ */
+function includeArguments(dir: string): string[] {
+	const relative = sshTildeIsHomeDir() ? homeRelativePath(dir) : undefined;
+	if (relative) {
+		return [`~/${relative}`];
 	}
-
-	/**
-	 * Render the deployment's block, validating everything written into it.
-	 * @throws {Error} when the values or overrides fail validation.
-	 */
-	private renderDeploymentBlock(
-		values: SshValues,
-		overrides?: Record<string, string>,
-	): string {
-		validateSshConfigOptions({ ...values });
-		validateSshConfigOptions(overrides ?? {});
-		const { Host, ...defaults } = values;
-		const config = mergeSshConfigValues(defaults, overrides ?? {});
-		const options = Object.keys(config)
-			.sort()
-			.filter((key) => config[key] !== "")
-			.map((key) => `  ${key} ${config[key]}`);
-		return [`Host ${Host}`, ...options].join("\n");
+	if (process.platform !== "win32") {
+		return [dir];
 	}
+	const forward = dir.replaceAll("\\", "/");
+	return FORWARD_SLASH_DRIVE_REGEX.test(forward)
+		? [`/${forward}`, toMsysPath(forward)]
+		: [forward];
+}
 
-	private findBlock(raw: string, markers: BlockMarkers): Block | undefined {
-		const startCount = countSubstring(markers.start, raw);
-		const endCount = countSubstring(markers.end, raw);
-		if (startCount !== endCount) {
-			throw new SshConfigBadFormat(
-				`Malformed config: ${this.filePath} has ${startCount} "${markers.start}" and ${endCount} "${markers.end}" markers. Each START marker must have exactly one END marker.`,
-			);
-		}
-		if (startCount > 1) {
-			throw new SshConfigBadFormat(
-				`Malformed config: ${this.filePath} has ${startCount} "${markers.start}" blocks. Please remove all but one.`,
-			);
-		}
-		if (startCount === 0) {
-			return undefined;
-		}
-
-		const start = raw.indexOf(markers.start);
-		const endMarkerStart = raw.indexOf(markers.end);
-		if (endMarkerStart < start) {
-			throw new SshConfigBadFormat(
-				`Malformed config: ${this.filePath} has an "${markers.end}" marker before its "${markers.start}" marker.`,
-			);
-		}
-		return { start, end: endMarkerStart + markers.end.length };
-	}
-
-	private renderIncludeBlock(includeArguments: string[]): string {
-		return [
-			INCLUDE_MARKERS.start,
-			"# Managed by the Coder extension for VS Code and its forks.",
-			"# Moves back to the top on connect; override options via coder.sshConfig.",
-			`Include ${includeArguments
-				.map((dir) => `"${this.escapeIncludePath(dir)}/*${SSH_CONFIG_EXT}"`)
-				.join(" ")}`,
-			INCLUDE_MARKERS.end,
-		].join("\n");
-	}
-
-	/**
-	 * How the Include line spells `includeDir`:
-	 * - `~/...` under the home directory, when every build's `~` is that home.
-	 * - Else absolute. A Windows drive path gets `/C:/...` (Windows OpenSSH;
-	 *   before 8.0 its only absolute form) and `/c/...` (Git for Windows), and
-	 *   each build skips the other. A UNC path gets `//server/...` (untested).
-	 *
-	 * Windows OpenSSH reads `/c/...` as `\c\...` on the current drive, which
-	 * any local user can create, so the default setup keeps `~/...`.
-	 */
-	private includeArguments(includeDir: string): string[] {
-		const relative = sshTildeIsHomeDir()
-			? homeRelativePath(includeDir)
-			: undefined;
-		if (relative) {
-			return [`~/${relative}`];
-		}
-		if (process.platform !== "win32") {
-			return [includeDir];
-		}
-		const dir = includeDir.replaceAll("\\", "/");
-		return FORWARD_SLASH_DRIVE_REGEX.test(dir)
-			? [`/${dir}`, toMsysPath(dir)]
-			: [dir];
-	}
-
-	private escapeIncludePath(argument: string): string {
-		// No escape exists for '"' in quoted arguments.
-		if (/[\r\n\0"]/.test(argument)) {
-			throw new Error(
-				"SSH include path must not contain CR, LF, NUL, or double-quote characters.",
-			);
-		}
-		// Bracket classes, since OpenSSH for Windows can't backslash-escape. `?`
-		// stands in for `%`, which only OpenSSH 9.9+ expands as a token.
-		return argument
-			.replaceAll("\\", "/")
-			.replace(/[*?[]/g, "[$&]")
-			.replaceAll("%", "?");
-	}
-
-	private mergeInclude(
-		raw: string,
-		includeBlock: string,
-		safeHostname: string,
-	): string {
-		let rest = raw;
-		const superseded = [INCLUDE_MARKERS, legacyDeploymentMarkers(safeHostname)];
-		for (const markers of superseded) {
-			const block = this.findBlock(rest, markers);
-			if (block) {
-				rest = this.removeRange(rest, block);
-			}
-		}
-		// Trim like removeRange, so a second call is a no-op.
-		return [includeBlock, rest.trimStart()].filter(Boolean).join("\n\n");
-	}
-
-	private removeRange(raw: string, range: Block): string {
-		const before = raw.slice(0, range.start).trimEnd();
-		const after = raw.slice(range.end).trimStart();
-		return [before, after].filter(Boolean).join("\n\n");
-	}
-
-	/** Atomically write raw via a temp file. */
-	private async save(): Promise<void> {
-		const existingMode = await this.getFileMode();
-		const fileName = path.basename(this.filePath);
-		const dirName = path.dirname(this.filePath);
-		await this.fileSystem.mkdir(dirName, {
-			mode: 0o700,
-			recursive: true,
-		});
-		// Must come before any file reset or temporary write in this directory.
-		await this.permissions?.prepareDirectory(dirName);
-		await this.repairIncludedFiles(dirName);
-		const tempPath = tempFilePath(
-			`${dirName}/.${fileName}`,
-			"vscode-coder-tmp",
+function escapeIncludePath(argument: string): string {
+	// No escape exists for '"' in quoted arguments.
+	if (/[\r\n\0"]/.test(argument)) {
+		throw new Error(
+			"SSH include path must not contain CR, LF, NUL, or double-quote characters.",
 		);
-		await this.writeTemp(tempPath, existingMode);
-		await this.repairPermissions(tempPath);
-		await this.replaceWithTemp(tempPath);
+	}
+	// Bracket classes, since OpenSSH for Windows can't backslash-escape. `?`
+	// stands in for `%`, which only OpenSSH 9.9+ expands as a token.
+	return argument
+		.replaceAll("\\", "/")
+		.replace(/[*?[]/g, "[$&]")
+		.replaceAll("%", "?");
+}
+
+function findBlock(
+	filePath: string,
+	raw: string,
+	markers: BlockMarkers,
+): Block | undefined {
+	const startCount = countSubstring(markers.start, raw);
+	const endCount = countSubstring(markers.end, raw);
+	if (startCount !== endCount) {
+		throw new SshConfigBadFormat(
+			`Malformed config: ${filePath} has ${startCount} "${markers.start}" and ${endCount} "${markers.end}" markers. Each START marker must have exactly one END marker.`,
+		);
+	}
+	if (startCount > 1) {
+		throw new SshConfigBadFormat(
+			`Malformed config: ${filePath} has ${startCount} "${markers.start}" blocks. Please remove all but one.`,
+		);
+	}
+	if (startCount === 0) {
+		return undefined;
 	}
 
-	/** Preserve the existing file mode, defaulting to owner-only access. */
-	private async getFileMode(): Promise<number> {
-		try {
-			return (await this.fileSystem.stat(this.filePath)).mode;
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-				return 0o600;
-			}
-			throw error;
+	const start = raw.indexOf(markers.start);
+	const endMarkerStart = raw.indexOf(markers.end);
+	if (endMarkerStart < start) {
+		throw new SshConfigBadFormat(
+			`Malformed config: ${filePath} has an "${markers.end}" marker before its "${markers.start}" marker.`,
+		);
+	}
+	return { start, end: endMarkerStart + markers.end.length };
+}
+
+function removeRange(raw: string, range: Block): string {
+	const before = raw.slice(0, range.start).trimEnd();
+	const after = raw.slice(range.end).trimStart();
+	return [before, after].filter(Boolean).join("\n\n");
+}
+
+/** Atomically write `raw` via a temp file, securing it when managed. */
+async function writeSshConfig(
+	filePath: string,
+	raw: string,
+	logger: Logger,
+	permissions?: ManagedPermissions,
+): Promise<void> {
+	const mode = await getFileMode(filePath);
+	const dirName = path.dirname(filePath);
+	await mkdir(dirName, { mode: 0o700, recursive: true });
+	if (permissions) {
+		// Must come before any file reset or temporary write in this directory.
+		await permissions.prepareDirectory(dirName);
+		await repairIncludedFiles(dirName, permissions, logger);
+	}
+	const tempPath = tempFilePath(
+		`${dirName}/.${path.basename(filePath)}`,
+		"vscode-coder-tmp",
+	);
+	await writeTemp(tempPath, raw, mode, logger);
+	await repairPermissions(tempPath, permissions, logger);
+	await replaceWithTemp(tempPath, filePath, logger);
+}
+
+/** Preserve the existing file mode, defaulting to owner-only access. */
+async function getFileMode(filePath: string): Promise<number> {
+	try {
+		return (await stat(filePath)).mode;
+	} catch (error) {
+		if (hasErrorCode(error, "ENOENT")) {
+			return 0o600;
 		}
+		throw error;
 	}
+}
 
-	/** Repair every direct Include match; one unsafe sibling blocks every host. */
-	private async repairIncludedFiles(dirName: string): Promise<void> {
-		if (!this.permissions) return;
-		const entries = await this.fileSystem
-			.readdir(dirName, { withFileTypes: true })
-			.catch((error: unknown) => {
-				this.logger.warn(
-					"Failed to enumerate Coder-managed SSH config files",
-					error,
-				);
-				return [];
-			});
-		for (const entry of entries) {
-			if (!entry.name.toLowerCase().endsWith(SSH_CONFIG_EXT)) continue;
-			const filePath = path.join(dirName, entry.name);
-			// On Windows, fopen fails on a directory, so OpenSSH aborts the whole
-			// Include. No ACL change fixes that, so report it instead.
-			if (!entry.isFile()) {
-				throw new Error(
-					`SSH config entry ${filePath} is not a regular file. Move or rename it so it no longer matches *.conf, then reconnect.`,
-				);
-			}
-			await this.repairPermissions(filePath);
-		}
-	}
-
-	/** Create the temporary file exclusively, leaving any preexisting path alone. */
-	private async writeTemp(tempPath: string, mode: number): Promise<void> {
-		try {
-			await this.fileSystem.writeFile(tempPath, this.getRaw(), {
-				encoding: "utf-8",
-				flag: "wx",
-				mode,
-			});
-		} catch (err) {
-			// On EEXIST this write did not create the path, so it must not delete it.
-			if ((err as NodeJS.ErrnoException).code !== "EEXIST") {
-				await this.discardTemp(tempPath);
-			}
+/** Repair every direct Include match; one unsafe sibling blocks every host. */
+async function repairIncludedFiles(
+	dirName: string,
+	permissions: ManagedPermissions,
+	logger: Logger,
+): Promise<void> {
+	const entries = await readdir(dirName, { withFileTypes: true }).catch(
+		(error: unknown) => {
+			logger.warn("Failed to enumerate Coder-managed SSH config files", error);
+			return [];
+		},
+	);
+	for (const entry of entries) {
+		if (!entry.name.toLowerCase().endsWith(SSH_CONFIG_EXT)) continue;
+		const filePath = path.join(dirName, entry.name);
+		// On Windows, fopen fails on a directory, so OpenSSH aborts the whole
+		// Include. No ACL change fixes that, so report it instead.
+		if (!entry.isFile()) {
 			throw new Error(
-				`Failed to write temporary SSH config file at ${tempPath}: ${err instanceof Error ? err.message : String(err)}. ` +
-					`Please check your disk space, permissions, and that the directory exists.`,
-				{ cause: err },
+				`SSH config entry ${filePath} is not a regular file. Move or rename it so it no longer matches *.conf, then reconnect.`,
 			);
 		}
+		await repairPermissions(filePath, permissions, logger);
 	}
+}
 
-	/** Log a repair failure without preventing an SSH connection attempt. */
-	private async repairPermissions(filePath: string): Promise<void> {
-		try {
-			await this.permissions?.secure(filePath);
-		} catch (error) {
-			this.logger.warn(
-				"Failed to repair SSH config permissions",
-				filePath,
-				error,
-			);
+/** Create the temporary file exclusively, leaving any preexisting path alone. */
+async function writeTemp(
+	tempPath: string,
+	raw: string,
+	mode: number,
+	logger: Logger,
+): Promise<void> {
+	try {
+		await writeFile(tempPath, raw, { encoding: "utf-8", flag: "wx", mode });
+	} catch (err) {
+		// On EEXIST this write did not create the path, so it must not delete it.
+		if (!hasErrorCode(err, "EEXIST")) {
+			await discardTemp(tempPath, logger);
 		}
+		throw new Error(
+			`Failed to write temporary SSH config file at ${tempPath}: ${err instanceof Error ? err.message : String(err)}. ` +
+				`Please check your disk space, permissions, and that the directory exists.`,
+			{ cause: err },
+		);
 	}
+}
 
-	/** Replace the destination atomically, cleaning up if the rename fails. */
-	private async replaceWithTemp(tempPath: string): Promise<void> {
-		try {
-			await renameWithRetry(
-				(src, dest) => this.fileSystem.rename(src, dest),
-				tempPath,
-				this.filePath,
-			);
-			this.logger.debug("Saved SSH config", this.filePath);
-		} catch (err) {
-			await this.discardTemp(tempPath);
-			throw new Error(
-				`Failed to rename temporary SSH config file at ${tempPath} to ${this.filePath}: ${
-					err instanceof Error ? err.message : String(err)
-				}. Please check your disk space, permissions, and that the directory exists.`,
-				{ cause: err },
-			);
-		}
+/** Log a repair failure without preventing an SSH connection attempt. */
+async function repairPermissions(
+	filePath: string,
+	permissions: ManagedPermissions | undefined,
+	logger: Logger,
+): Promise<void> {
+	try {
+		await permissions?.secure(filePath);
+	} catch (error) {
+		logger.warn("Failed to repair SSH config permissions", filePath, error);
 	}
+}
 
-	/** Attempt cleanup without hiding the original write or rename failure. */
-	private async discardTemp(tempPath: string): Promise<void> {
-		try {
-			await this.fileSystem.unlink(tempPath);
-		} catch (unlinkErr) {
-			this.logger.warn(
-				"Failed to clean up temp SSH config file",
-				tempPath,
-				unlinkErr,
-			);
-		}
+/** Replace the destination atomically, cleaning up if the rename fails. */
+async function replaceWithTemp(
+	tempPath: string,
+	filePath: string,
+	logger: Logger,
+): Promise<void> {
+	try {
+		await renameWithRetry(rename, tempPath, filePath);
+		logger.debug("Saved SSH config", filePath);
+	} catch (err) {
+		await discardTemp(tempPath, logger);
+		throw new Error(
+			`Failed to rename temporary SSH config file at ${tempPath} to ${filePath}: ${
+				err instanceof Error ? err.message : String(err)
+			}. Please check your disk space, permissions, and that the directory exists.`,
+			{ cause: err },
+		);
 	}
+}
 
-	private async read(): Promise<string> {
-		try {
-			return await this.fileSystem.readFile(this.filePath, "utf-8");
-		} catch (error) {
-			if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-				return "";
-			}
-			throw error;
-		}
+/** Attempt cleanup without hiding the original write or rename failure. */
+async function discardTemp(tempPath: string, logger: Logger): Promise<void> {
+	try {
+		await unlink(tempPath);
+	} catch (unlinkErr) {
+		logger.warn("Failed to clean up temp SSH config file", tempPath, unlinkErr);
 	}
+}
+
+function hasErrorCode(
+	error: unknown,
+	code: string,
+): error is NodeJS.ErrnoException {
+	return error instanceof Error && "code" in error && error.code === code;
 }
 
 /**
