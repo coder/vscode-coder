@@ -356,33 +356,40 @@ describe("uriHandler", () => {
 		});
 	});
 
-	describe("unsafe identifiers", () => {
-		it.each(
-			["owner", "workspace", "agent"].flatMap((param) =>
-				["a/b", "..", "a?b", "a#b", "a%2Fb"].map((value) => ({
-					param,
-					value,
-				})),
-			),
-		)(
-			"rejects $param=$value before prompting or calling the API",
-			async ({ param, value }) => {
-				const t = createTestContext();
-				const query = new URLSearchParams({
+	describe("names", () => {
+		const ROUTES = ["/open", "/openDevContainer"];
+
+		/** A link for either route with one parameter replaced. */
+		const linkQuery = (param: string, value: string) =>
+			withUrl(
+				new URLSearchParams({
 					owner: "o",
 					workspace: "w",
 					agent: "a",
 					devContainerName: "c",
 					devContainerFolder: "/f",
 					[param]: value,
-				}).toString();
+				}).toString(),
+			);
 
-				for (const path of ["/open", "/openDevContainer"]) {
-					await t.open(withUrl(query), path);
-				}
+		it.each(
+			ROUTES.flatMap((path) =>
+				["owner", "workspace", "agent"].flatMap((param) =>
+					["a/b", "..", "a?b", "a#b", "a%2Fb"].map((value) => ({
+						path,
+						param,
+						value,
+					})),
+				),
+			),
+		)(
+			"$path rejects $param=$value before prompting or calling the API",
+			async ({ path, param, value }) => {
+				const t = createTestContext();
 
-				expect(t.showErrorMessage).toHaveBeenCalledTimes(2);
-				expect(t.showErrorMessage).toHaveBeenCalledWith(
+				await t.open(linkQuery(param, value), path);
+
+				expect(t.showErrorMessage).toHaveBeenCalledExactlyOnceWith(
 					"Failed to handle URI",
 					expect.objectContaining({
 						detail: expect.stringContaining("unsupported characters"),
@@ -394,6 +401,25 @@ describe("uriHandler", () => {
 				expect(t.commands.openDevContainer).not.toHaveBeenCalled();
 			},
 		);
+
+		it.each(
+			ROUTES.flatMap((path) =>
+				[
+					["owner", "Jane_Doe-2"],
+					["workspace", "123"],
+					["agent", "_main-"],
+				].map(([param, value]) => ({ path, param, value })),
+			),
+		)("$path accepts $param=$value", async ({ path, param, value }) => {
+			const t = createTestContext();
+
+			await t.open(linkQuery(param, value), path);
+
+			expect(t.showErrorMessage).not.toHaveBeenCalled();
+			const command =
+				path === "/open" ? t.commands.open : t.commands.openDevContainer;
+			expect(command).toHaveBeenCalledOnce();
+		});
 	});
 
 	describe("deployment setup", () => {

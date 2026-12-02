@@ -133,10 +133,8 @@ async function handleOpen(ctx: UriRouteContext): Promise<void> {
 	const { params, serviceContainer, deploymentManager, commands } = ctx;
 
 	const { owner, workspace } = getWorkspaceParams(params);
-	const agent = params.get("agent");
-	if (agent) {
-		validateAgentName(agent);
-	}
+	const agentParam = params.get("agent");
+	const agent = agentParam ? validateAgentName(agentParam) : undefined;
 	const folder = params.get("folder");
 	const openRecent =
 		params.has("openRecent") &&
@@ -147,7 +145,7 @@ async function handleOpen(ctx: UriRouteContext): Promise<void> {
 	await commands.open({
 		workspaceOwner: owner,
 		workspaceName: workspace,
-		agentName: agent ?? undefined,
+		agentName: agent,
 		folderPath: folder ?? undefined,
 		openRecent,
 		source: "uri",
