@@ -55,6 +55,12 @@ Include "~/.local/share/coder.coder-remote/ssh/*.conf"
 # --- END CODER INCLUDE CODER-REMOTE ---
 ```
 
+On Linux and macOS, OpenSSH reads `.ssh/config` from the passwd entry's home
+and ignores `HOME`, so the extension writes the include there too. Depending
+on its version, OpenSSH expands `~` in `Include` from `HOME` or from the
+passwd entry, so the include uses `~/...` only when both are the same
+directory and the absolute path otherwise.
+
 On Windows, Windows OpenSSH expands `~` from `HOME`, else the profile. Git for
 Windows ssh uses `HOME`, else `HOMEDRIVE` and `HOMEPATH`, which Windows sets
 at logon: the profile by default, a network drive such as `H:\` for a domain

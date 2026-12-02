@@ -137,6 +137,21 @@ describe.skipIf(!sshAvailable)("include resolution by real OpenSSH", () => {
 		TEST_TIMEOUT_MS,
 	);
 
+	// Newer OpenSSH expands ~ from the passwd entry, so a ~/ include relative
+	// to this HOME would match nothing there.
+	it.skipIf(process.platform === "win32")(
+		"reads the include when HOME differs from the passwd home",
+		async () => {
+			const ssh = await createFixture("Code Dir");
+			stubHomeEnv({ HOME: path.dirname(ssh.includeDir) });
+			await ssh.connect("dev.coder.com", "echo dev-wins");
+			expect(
+				await ssh.resolve("coder-vscode.dev.coder.com--user--ws"),
+			).toContain("proxycommand echo dev-wins");
+		},
+		TEST_TIMEOUT_MS,
+	);
+
 	it(
 		"keeps ssh working when the included directory is deleted",
 		async () => {

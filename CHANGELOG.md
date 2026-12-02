@@ -21,6 +21,8 @@
 - Workspaces with many agents no longer scan the whole agent list for each tree row.
 - Agent chat badges survive a temporarily empty workspace list without extra chat lookups. Use **Refresh Workspaces** to check for chat changes.
 - **Refresh Workspaces** resumes live updates, such as agent metadata, that stopped after an unrecoverable connection error, once access is restored.
+- On Linux and macOS, workspaces connect when `HOME` points somewhere other
+  than your account's home directory, which is where ssh looks.
 - On Windows, workspaces connect with Git for Windows ssh when your home folder
   is a network drive such as `H:\` or a UNC path and `HOME` is not set, and
   when `HOME` is in MSYS form such as `/h`.

@@ -67,6 +67,7 @@ import {
 import { migrateAuthToSecretsStorage } from "./migration";
 import {
 	getGitForWindowsSshConfigPath,
+	getSshHomeDir,
 	SshConfig,
 	type SshValues,
 	mergeSshConfigValues,
@@ -914,7 +915,7 @@ export class Remote {
 		const configFile = getRemoteSshConfigFile();
 		// One file per (host prefix, deployment); the user's config gains one shared include.
 		const sshConfig = new SshConfig(
-			configFile ?? path.join(os.homedir(), ".ssh", "config"),
+			configFile ?? path.join(getSshHomeDir(), ".ssh", "config"),
 			this.logger,
 		);
 		await sshConfig.load();

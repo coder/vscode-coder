@@ -11,6 +11,7 @@ import {
 	parseCoderSshOptions,
 	parseSshConfig,
 	SshConfig,
+	getSshHomeDir,
 	type ManagedPermissions,
 	type SshValues,
 	validateDeploymentSshOptions,
@@ -25,7 +26,11 @@ vi.mock("node:fs/promises", async () => {
 });
 vi.mock("node:os", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("node:os")>();
-	return { ...actual, homedir: vi.fn(() => "/Path/To/UserHomeDir") };
+	return {
+		...actual,
+		homedir: vi.fn(() => "/Path/To/UserHomeDir"),
+		userInfo: vi.fn(),
+	};
 });
 
 const homeDir = "/Path/To/UserHomeDir";
@@ -131,11 +136,23 @@ async function updateInclude(
 	await sshConfig.updateInclude(dir, hostname);
 }
 
+/** The home directory in the passwd entry, which OpenSSH reads. */
+function mockPasswdHome(homedir: string): void {
+	vi.mocked(os.userInfo).mockReturnValue({
+		username: "jane",
+		uid: 1000,
+		gid: 1000,
+		shell: "/bin/sh",
+		homedir,
+	});
+}
+
 beforeEach(() => {
 	vol.reset();
 	vi.clearAllMocks();
 	vi.mocked(fsPromises.readdir).mockReset();
 	vi.mocked(os.homedir).mockReturnValue(homeDir);
+	mockPasswdHome(homeDir);
 });
 
 afterEach(() => {
@@ -324,11 +341,24 @@ describe("SshConfig.updateInclude", () => {
 		stubPlatform("linux");
 		const home = "/home/we[i]rd %user";
 		vi.mocked(os.homedir).mockReturnValue(home);
+		mockPasswdHome(home);
 		await updateInclude("", `${home}/.local/share/coder.coder-remote/ssh`);
 		expect(await readConfig()).toContain(
 			'Include "~/.local/share/coder.coder-remote/ssh/*.conf"',
 		);
 	});
+
+	// OpenSSH expands ~ from HOME or the passwd entry depending on its version.
+	it.each(["/home/jane/.local/share/ssh", "/elsewhere/.local/share/ssh"])(
+		"writes %s absolute when HOME and the passwd home differ",
+		async (dir) => {
+			stubPlatform("linux");
+			vi.mocked(os.homedir).mockReturnValue("/elsewhere");
+			mockPasswdHome("/home/jane");
+			await updateInclude("", dir);
+			expect(await readConfig()).toBe(renderIncludeBlock(dir));
+		},
+	);
 
 	type InvalidIncludeDir = string;
 	it.each<InvalidIncludeDir>([
@@ -340,6 +370,25 @@ describe("SshConfig.updateInclude", () => {
 		await expect(updateInclude("", dir)).rejects.toThrow(
 			"must not contain CR, LF, NUL",
 		);
+	});
+});
+
+describe("getSshHomeDir", () => {
+	beforeEach(() => {
+		stubPlatform("linux");
+		vi.mocked(os.homedir).mockReturnValue("/elsewhere");
+	});
+
+	it("reads the passwd entry, not HOME", () => {
+		mockPasswdHome("/home/jane");
+		expect(getSshHomeDir()).toBe("/home/jane");
+	});
+
+	it("falls back to HOME without a passwd entry", () => {
+		vi.mocked(os.userInfo).mockImplementation(() => {
+			throw new Error("ENOENT: no such file or directory, uv_os_get_passwd");
+		});
+		expect(getSshHomeDir()).toBe("/elsewhere");
 	});
 });
 
