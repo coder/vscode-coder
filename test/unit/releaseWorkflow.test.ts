@@ -246,9 +246,18 @@ describe.skipIf(process.platform === "win32")("release workflow", () => {
 			});
 		});
 
-		it("rejects a pre-release that is not on main or a release branch", () => {
+		interface NonReleaseBranch {
+			kind: string;
+			branch: string;
+		}
+
+		// Rulesets protect release/*, whose * does not match /.
+		it.each<NonReleaseBranch>([
+			{ kind: "another branch", branch: "feature" },
+			{ kind: "a nested release branch", branch: "release/preview/nested" },
+		])("rejects a pre-release only on $kind", ({ branch }) => {
 			git("update-ref", "-d", "refs/remotes/origin/release/preview");
-			git("update-ref", "refs/remotes/origin/feature", preview.commit);
+			git("update-ref", `refs/remotes/origin/${branch}`, preview.commit);
 			expect(run("tag", preview)).toMatchObject({
 				status: 1,
 				log: expect.stringMatching(/not on main or a release\/\* branch/),

@@ -117,8 +117,8 @@ jobs:
 
           if [[ "$PRERELEASE" == "true" ]]; then
             # Rulesets let only maintainers and admins create release branches, and changing one takes
-            # a reviewed pull request, as on main.
-            [[ -n "$(git branch --remotes --contains "$COMMIT" --list origin/main 'origin/release/*' 2>/dev/null)" ]] || fail "$COMMIT is not on main or a release/* branch."
+            # a reviewed pull request, as on main. Their * does not match /, so release/a/b is not a release branch.
+            [[ -n "$(git branch --remotes --contains "$COMMIT" --format='%(refname:lstrip=3)' 2>/dev/null | grep -E -x 'main|release/[^/]+')" ]] || fail "$COMMIT is not on main or a release/* branch."
           else
             git merge-base --is-ancestor "$COMMIT" "$GITHUB_SHA" || fail "$COMMIT is not on main. Only a pre-release can come from a release/* branch."
             # Pre-releases from branches are squash-merged, so only the latest release on main must
