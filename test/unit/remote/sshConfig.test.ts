@@ -853,6 +853,57 @@ describe("validateDeploymentSshOptions", () => {
 		});
 	});
 
+	it("never lets a deployment set host, proxy, file or forwarding options", () => {
+		const keys = [
+			// Written by Coder
+			"ProxyCommand",
+			"StrictHostKeyChecking",
+			"UserKnownHostsFile",
+			"PermitLocalCommand",
+			// Host name and key
+			"HostName",
+			"CanonicalizeHostname",
+			"CanonicalDomains",
+			"HostKeyAlias",
+			"ProxyJump",
+			// Commands
+			"LocalCommand",
+			"RemoteCommand",
+			"KnownHostsCommand",
+			// Config structure
+			"Host",
+			"Match",
+			"Include",
+			// Forwarding and environment
+			"LocalForward",
+			"RemoteForward",
+			"DynamicForward",
+			"StreamLocalBindUnlink",
+			"PermitRemoteOpen",
+			"GatewayPorts",
+			"ForwardAgent",
+			"ForwardX11",
+			"ForwardX11Trusted",
+			"SendEnv",
+			"SetEnv",
+			// Local files and sockets
+			"CertificateFile",
+			"ControlPath",
+			"GlobalKnownHostsFile",
+			"IdentityAgent",
+			"IdentityFile",
+			"PKCS11Provider",
+			"RevokedHostKeys",
+			"SecurityKeyProvider",
+			"XAuthLocation",
+		];
+		const options = Object.fromEntries(keys.map((key) => [key, "value"]));
+		expect(validateDeploymentSshOptions(options)).toEqual({
+			options: {},
+			ignored: keys,
+		});
+	});
+
 	it("ignores an option repeated in another case", () => {
 		expect(
 			validateDeploymentSshOptions({
