@@ -356,6 +356,78 @@ describe("uriHandler", () => {
 		});
 	});
 
+	describe("names", () => {
+		/** A link for either route with one parameter replaced. */
+		const linkQuery = (param: string, value: string) =>
+			withUrl(
+				new URLSearchParams({
+					owner: "o",
+					workspace: "w",
+					agent: "a",
+					devContainerName: "c",
+					devContainerFolder: "/f",
+					[param]: value,
+				}).toString(),
+			);
+
+		interface InvalidNameCase {
+			path: string;
+			param: string;
+			value: string;
+		}
+
+		it.each<InvalidNameCase>([
+			{ path: "/open", param: "owner", value: "a/b" },
+			{ path: "/open", param: "owner", value: ".." },
+			{ path: "/open", param: "workspace", value: "a?b" },
+			{ path: "/open", param: "workspace", value: "a#b" },
+			{ path: "/open", param: "agent", value: "a%2Fb" },
+			{ path: "/openDevContainer", param: "owner", value: "a%2Fb" },
+			{ path: "/openDevContainer", param: "workspace", value: ".." },
+			{ path: "/openDevContainer", param: "agent", value: "a/b" },
+		])(
+			"$path rejects $param=$value before prompting or calling the API",
+			async ({ path, param, value }) => {
+				const t = createTestContext();
+
+				await t.open(linkQuery(param, value), path);
+
+				expect(t.showErrorMessage).toHaveBeenCalledExactlyOnceWith(
+					"Failed to handle URI",
+					expect.objectContaining({
+						detail: expect.stringContaining("unsupported characters"),
+					}),
+					OPEN_CODER_OUTPUT_ACTION,
+				);
+				expect(maybeAskUrl).not.toHaveBeenCalled();
+				expect(t.commands.open).not.toHaveBeenCalled();
+				expect(t.commands.openDevContainer).not.toHaveBeenCalled();
+			},
+		);
+
+		interface ValidNameCase {
+			path: "/open" | "/openDevContainer";
+			param: string;
+			value: string;
+		}
+
+		it.each<ValidNameCase>([
+			{ path: "/open", param: "owner", value: "Jane-Doe2" },
+			{ path: "/open", param: "agent", value: "_main-" },
+			{ path: "/openDevContainer", param: "workspace", value: "123" },
+			{ path: "/openDevContainer", param: "agent", value: "_main-" },
+		])("$path accepts $param=$value", async ({ path, param, value }) => {
+			const t = createTestContext();
+
+			await t.open(linkQuery(param, value), path);
+
+			expect(t.showErrorMessage).not.toHaveBeenCalled();
+			const command =
+				path === "/open" ? t.commands.open : t.commands.openDevContainer;
+			expect(command).toHaveBeenCalledOnce();
+		});
+	});
+
 	describe("deployment setup", () => {
 		interface RouteCase {
 			path: string;

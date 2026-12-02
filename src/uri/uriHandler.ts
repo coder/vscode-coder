@@ -1,7 +1,11 @@
 import * as vscode from "vscode";
 
 import { toSafeHost } from "../common/url";
-import { InputValidationError } from "../common/validation";
+import {
+	InputValidationError,
+	validateAgentName,
+	validateIdentifier,
+} from "../common/validation";
 import { reportInputValidationError } from "../error/inputValidationError";
 import { errToStr } from "../error/normalize";
 import { AuthTelemetry } from "../instrumentation/auth";
@@ -98,6 +102,22 @@ function getRequiredParam(params: URLSearchParams, name: string): string {
 	return value;
 }
 
+function getWorkspaceParams(params: URLSearchParams): {
+	owner: string;
+	workspace: string;
+} {
+	return {
+		owner: validateIdentifier(
+			getRequiredParam(params, "owner"),
+			"workspace owner",
+		),
+		workspace: validateIdentifier(
+			getRequiredParam(params, "workspace"),
+			"workspace name",
+		),
+	};
+}
+
 function summarizeUri(uri: vscode.Uri): Record<string, string | boolean> {
 	const params = new URLSearchParams(uri.query);
 	return {
@@ -112,9 +132,9 @@ function summarizeUri(uri: vscode.Uri): Record<string, string | boolean> {
 async function handleOpen(ctx: UriRouteContext): Promise<void> {
 	const { params, serviceContainer, deploymentManager, commands } = ctx;
 
-	const owner = getRequiredParam(params, "owner");
-	const workspace = getRequiredParam(params, "workspace");
-	const agent = params.get("agent");
+	const { owner, workspace } = getWorkspaceParams(params);
+	const agentParam = params.get("agent");
+	const agent = agentParam ? validateAgentName(agentParam) : undefined;
 	const folder = params.get("folder");
 	const openRecent =
 		params.has("openRecent") &&
@@ -125,7 +145,7 @@ async function handleOpen(ctx: UriRouteContext): Promise<void> {
 	await commands.open({
 		workspaceOwner: owner,
 		workspaceName: workspace,
-		agentName: agent ?? undefined,
+		agentName: agent,
 		folderPath: folder ?? undefined,
 		openRecent,
 		source: "uri",
@@ -136,9 +156,8 @@ async function handleOpen(ctx: UriRouteContext): Promise<void> {
 async function handleOpenDevContainer(ctx: UriRouteContext): Promise<void> {
 	const { params, serviceContainer, deploymentManager, commands } = ctx;
 
-	const owner = getRequiredParam(params, "owner");
-	const workspace = getRequiredParam(params, "workspace");
-	const agent = getRequiredParam(params, "agent");
+	const { owner, workspace } = getWorkspaceParams(params);
+	const agent = validateAgentName(getRequiredParam(params, "agent"));
 	const devContainerName = getRequiredParam(params, "devContainerName");
 	const devContainerFolder = getRequiredParam(params, "devContainerFolder");
 	const localWorkspaceFolder = params.get("localWorkspaceFolder");
