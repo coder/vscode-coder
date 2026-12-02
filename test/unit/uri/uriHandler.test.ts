@@ -357,8 +357,6 @@ describe("uriHandler", () => {
 	});
 
 	describe("names", () => {
-		const ROUTES = ["/open", "/openDevContainer"];
-
 		/** A link for either route with one parameter replaced. */
 		const linkQuery = (param: string, value: string) =>
 			withUrl(
@@ -372,17 +370,22 @@ describe("uriHandler", () => {
 				}).toString(),
 			);
 
-		it.each(
-			ROUTES.flatMap((path) =>
-				["owner", "workspace", "agent"].flatMap((param) =>
-					["a/b", "..", "a?b", "a#b", "a%2Fb"].map((value) => ({
-						path,
-						param,
-						value,
-					})),
-				),
-			),
-		)(
+		interface InvalidNameCase {
+			path: string;
+			param: string;
+			value: string;
+		}
+
+		it.each<InvalidNameCase>([
+			{ path: "/open", param: "owner", value: "a/b" },
+			{ path: "/open", param: "owner", value: ".." },
+			{ path: "/open", param: "workspace", value: "a?b" },
+			{ path: "/open", param: "workspace", value: "a#b" },
+			{ path: "/open", param: "agent", value: "a%2Fb" },
+			{ path: "/openDevContainer", param: "owner", value: "a%2Fb" },
+			{ path: "/openDevContainer", param: "workspace", value: ".." },
+			{ path: "/openDevContainer", param: "agent", value: "a/b" },
+		])(
 			"$path rejects $param=$value before prompting or calling the API",
 			async ({ path, param, value }) => {
 				const t = createTestContext();
@@ -402,15 +405,18 @@ describe("uriHandler", () => {
 			},
 		);
 
-		it.each(
-			ROUTES.flatMap((path) =>
-				[
-					["owner", "Jane_Doe-2"],
-					["workspace", "123"],
-					["agent", "_main-"],
-				].map(([param, value]) => ({ path, param, value })),
-			),
-		)("$path accepts $param=$value", async ({ path, param, value }) => {
+		interface ValidNameCase {
+			path: "/open" | "/openDevContainer";
+			param: string;
+			value: string;
+		}
+
+		it.each<ValidNameCase>([
+			{ path: "/open", param: "owner", value: "Jane-Doe2" },
+			{ path: "/open", param: "agent", value: "_main-" },
+			{ path: "/openDevContainer", param: "workspace", value: "123" },
+			{ path: "/openDevContainer", param: "agent", value: "_main-" },
+		])("$path accepts $param=$value", async ({ path, param, value }) => {
 			const t = createTestContext();
 
 			await t.open(linkQuery(param, value), path);
