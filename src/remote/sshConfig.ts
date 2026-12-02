@@ -175,86 +175,77 @@ function toMsysPath(dir: string): string {
 const CODER_SSH_CONFIG_HEADER = `# Coder workspace hosts. Do not edit; the Coder extension rewrites this file
 # on every connection. Override options with the "coder.sshConfig" setting.`;
 
-/**
- * SSH options a deployment may not set, mirroring the server's validation of
- * --ssh-config-options (codersdk.ValidateSSHConfigOption).
- */
-const DENIED_DEPLOYMENT_KEYS: ReadonlySet<Lowercase<string>> = new Set([
-	// Structural directives that escape Coder's managed block.
-	"host",
-	"match",
-	"include",
-	// Directives that run an attacker-supplied command string.
-	"proxycommand",
-	"localcommand",
-	"permitlocalcommand",
-	"remotecommand",
-	"knownhostscommand",
-	// Directives that load an attacker-controlled shared library.
-	"pkcs11provider",
-	"securitykeyprovider",
-	"smartcarddevice",
-	// Directives that execute a command for X11 authentication.
-	"xauthlocation",
-	// Conflicts with Coder's managed ProxyCommand.
-	"proxyjump",
+/** SSH options a deployment may set; the rest are ignored. */
+const ALLOWED_DEPLOYMENT_KEYS: ReadonlySet<Lowercase<string>> = new Set([
+	"addressfamily",
+	"batchmode",
+	"bindaddress",
+	"bindinterface",
+	"casignaturealgorithms",
+	"challengeresponseauthentication",
+	"channeltimeout",
+	"checkhostip",
+	"ciphers",
+	"clearallforwardings",
+	"compression",
+	"connectionattempts",
+	"connecttimeout",
+	"controlmaster",
+	"controlpersist",
+	"escapechar",
+	"exitonforwardfailure",
+	"fingerprinthash",
+	"hashknownhosts",
+	"hostbasedacceptedalgorithms",
+	"hostkeyalgorithms",
+	"identitiesonly",
+	"ipqos",
+	"kbdinteractiveauthentication",
+	"kbdinteractivedevices",
+	"kexalgorithms",
+	"loglevel",
+	"logverbose",
+	"macs",
+	"nohostauthenticationforlocalhost",
+	"numberofpasswordprompts",
+	"obscurekeystroketiming",
+	"passwordauthentication",
+	"port",
+	"preferredauthentications",
+	"pubkeyacceptedalgorithms",
+	"pubkeyacceptedkeytypes",
+	"pubkeyauthentication",
+	"rekeylimit",
+	"requesttty",
+	"requiredrsasize",
+	"serveralivecountmax",
+	"serveraliveinterval",
+	"syslogfacility",
+	"tcpkeepalive",
+	"verifyhostkeydns",
+	"visualhostkey",
 ]);
 
 /**
- * Options that send local environment variables (directly or through `${VAR}`
- * expansion) or local sockets to the workspace. Ignored rather than rejected,
- * since the server accepts them.
- */
-const IGNORED_DEPLOYMENT_KEYS: ReadonlySet<Lowercase<string>> = new Set([
-	"sendenv",
-	"setenv",
-	"user",
-	"remoteforward",
-]);
-
-/**
- * Connection-critical options Coder always writes itself, so the error must
- * not suggest overriding them in coder.sshConfig.
- */
-const PINNED_KEYS: ReadonlySet<Lowercase<string>> = new Set([
-	"proxycommand",
-	"userknownhostsfile",
-	"stricthostkeychecking",
-]);
-
-/**
- * Validate SSH options sent by the Coder deployment, removing the ignored ones.
- * Keys in `userOverrides` are exempt from the deny list: the user's value wins
- * the merge, so the deployment's value is never written.
- * @throws {Error} when an option is malformed or denied.
+ * Validate SSH options sent by the Coder deployment, removing the ones outside
+ * the allow list or repeated in another case.
+ * @throws {Error} when an option is malformed.
  */
 export function validateDeploymentSshOptions(
 	options: Record<string, unknown>,
-	userOverrides: Record<string, string>,
-): { options: Record<string, string>; ignored: string[] } {
+): {
+	options: Record<string, string>;
+	ignored: string[];
+} {
 	validateSshConfigOptions(options);
-	const overridden = new Set(Object.keys(userOverrides).map(lowercase));
-	const denied = Object.keys(options).filter((key) => {
-		const lower = lowercase(key);
-		return DENIED_DEPLOYMENT_KEYS.has(lower) && !overridden.has(lower);
+	const lowerKeys = Object.keys(options).map(lowercase);
+	const ignored = Object.keys(options).filter((_key, i) => {
+		const lower = lowerKeys[i];
+		return (
+			!ALLOWED_DEPLOYMENT_KEYS.has(lower) ||
+			lowerKeys.indexOf(lower) !== lowerKeys.lastIndexOf(lower)
+		);
 	});
-	if (denied.length > 0) {
-		const quote = (keys: string[]) =>
-			keys.map((key) => JSON.stringify(key)).join(", ");
-		const pinned = denied.filter((key) => PINNED_KEYS.has(lowercase(key)));
-		const overridable = denied.filter((key) => !pinned.includes(key));
-		let message = `The Coder deployment tried to set SSH options that could run code or change how Coder connects: ${quote(denied)}.`;
-		if (overridable.length > 0) {
-			message += ` To allow ${quote(overridable)}, set the option yourself in the "coder.sshConfig" setting, which overrides the deployment.`;
-		}
-		if (pinned.length > 0) {
-			message += ` Coder manages ${quote(pinned)}, which cannot be overridden.`;
-		}
-		throw new Error(message);
-	}
-	const ignored = Object.keys(options).filter((key) =>
-		IGNORED_DEPLOYMENT_KEYS.has(lowercase(key)),
-	);
 	return {
 		options: Object.fromEntries(
 			Object.entries(options).filter(([key]) => !ignored.includes(key)),
@@ -363,6 +354,7 @@ export function mergeSshConfigValues(
 	Object.keys(overrides).forEach((key) => {
 		caseInsensitiveOverrides[key.toLowerCase()] = key;
 	});
+	const overridden = new Set(Object.keys(caseInsensitiveOverrides));
 
 	Object.keys(config).forEach((key) => {
 		const lower = key.toLowerCase();
@@ -382,6 +374,9 @@ export function mergeSshConfigValues(
 				merged[correctCaseKey] = value;
 			}
 
+			return;
+		}
+		if (overridden.has(lower)) {
 			return;
 		}
 		if (config[key] !== "") {

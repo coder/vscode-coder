@@ -58,12 +58,6 @@ const BASE_SSH_VALUES = {
 	SendEnv: "CODER_SSH_SESSION_TYPE",
 } as const satisfies SshValues;
 
-const BENIGN_DEPLOYMENT_OPTIONS = {
-	ConnectTimeout: "30",
-	IdentityFile: "~/.ssh/coder identity",
-	serveraliveinterval: "5",
-} as const;
-
 const deploymentBlock = `Host coder-vscode.dev.coder.com--*
   ConnectTimeout 0
   LogLevel ERROR
@@ -768,6 +762,12 @@ describe("mergeSshConfigValues", () => {
 			expected: { loglevel: "DEBUG", Keep: "yes" },
 		},
 		{
+			name: "drops every spelling of an overridden key",
+			config: { LocalCommand: "a", localcommand: "b", LOCALCOMMAND: "c" },
+			overrides: { LocalCommand: "user" },
+			expected: { LocalCommand: "user" },
+		},
+		{
 			name: "adds and removes keys",
 			config: { Remove: "value" },
 			overrides: { Remove: "", Add: "value" },
@@ -828,33 +828,93 @@ describe("parseCoderSshOptions", () => {
 });
 
 describe("validateDeploymentSshOptions", () => {
-	it.each([
-		// Restructure the config.
-		"Host",
-		"Match",
-		"Include",
-		"ProxyJump",
-		// Run code.
-		"ProxyCommand",
-		"LocalCommand",
-		"PermitLocalCommand",
-		"RemoteCommand",
-		"KnownHostsCommand",
-		// Load shared libraries.
-		"PKCS11Provider",
-		"SecurityKeyProvider",
-		"SmartcardDevice",
-		// Execute a command for X11 authentication.
-		"XAuthLocation",
-	])("rejects %s case-insensitively", (key) => {
-		expect(() =>
-			validateDeploymentSshOptions({ [key.toLowerCase()]: "value" }, {}),
-		).toThrow(
-			`The Coder deployment tried to set SSH options that could run code or change how Coder connects: ${JSON.stringify(key.toLowerCase())}.`,
-		);
-		expect(() =>
-			validateDeploymentSshOptions({ [key.toUpperCase()]: "value" }, {}),
-		).toThrow();
+	it("keeps only allowed options, in any case", () => {
+		const allowed = {
+			CONNECTTIMEOUT: "30",
+			serveraliveinterval: "5",
+			ControlMaster: "auto",
+		};
+		const ignored = {
+			ProxyCommand: "other",
+			ControlPath: "~/.ssh/other",
+			localcommand: "echo hi",
+			HostName: "other.example.com",
+			HostKeyAlias: "other",
+			USERKNOWNHOSTSFILE: "~/.ssh/known_hosts",
+			LocalForward: "8080 localhost:80",
+			StreamLocalBindUnlink: "yes",
+			ForwardAgent: "yes",
+			SetEnv: "A=1",
+			SomeFutureDirective: "value",
+		};
+		expect(validateDeploymentSshOptions({ ...allowed, ...ignored })).toEqual({
+			options: allowed,
+			ignored: Object.keys(ignored),
+		});
+	});
+
+	it("never lets a deployment set host, proxy, file or forwarding options", () => {
+		const keys = [
+			// Written by Coder
+			"ProxyCommand",
+			"StrictHostKeyChecking",
+			"UserKnownHostsFile",
+			"PermitLocalCommand",
+			// Host name and key
+			"HostName",
+			"CanonicalizeHostname",
+			"CanonicalDomains",
+			"HostKeyAlias",
+			"ProxyJump",
+			// Commands
+			"LocalCommand",
+			"RemoteCommand",
+			"KnownHostsCommand",
+			// Config structure
+			"Host",
+			"Match",
+			"Include",
+			// Forwarding and environment
+			"LocalForward",
+			"RemoteForward",
+			"DynamicForward",
+			"StreamLocalBindUnlink",
+			"PermitRemoteOpen",
+			"GatewayPorts",
+			"ForwardAgent",
+			"ForwardX11",
+			"ForwardX11Trusted",
+			"SendEnv",
+			"SetEnv",
+			// Local files and sockets
+			"CertificateFile",
+			"ControlPath",
+			"GlobalKnownHostsFile",
+			"IdentityAgent",
+			"IdentityFile",
+			"PKCS11Provider",
+			"RevokedHostKeys",
+			"SecurityKeyProvider",
+			"XAuthLocation",
+		];
+		const options = Object.fromEntries(keys.map((key) => [key, "value"]));
+		expect(validateDeploymentSshOptions(options)).toEqual({
+			options: {},
+			ignored: keys,
+		});
+	});
+
+	it("ignores an option repeated in another case", () => {
+		expect(
+			validateDeploymentSshOptions({
+				LogLevel: "ERROR",
+				ConnectTimeout: "30",
+				loglevel: "DEBUG",
+			}),
+		).toEqual({
+			options: { ConnectTimeout: "30" },
+			ignored: ["LogLevel", "loglevel"],
+		});
 	});
 
 	interface MalformedCase {
@@ -876,93 +936,7 @@ describe("validateDeploymentSshOptions", () => {
 		{ name: "value NUL", key: "ForwardAgent", value: "yes\0no" },
 		{ name: "non-string value", key: "ForwardAgent", value: 42 },
 	])("rejects $name", ({ key, value }) => {
-		expect(() => validateDeploymentSshOptions({ [key]: value }, {})).toThrow();
-	});
-
-	it("accepts options outside the deny list in any case", () => {
-		expect(() =>
-			validateDeploymentSshOptions(BENIGN_DEPLOYMENT_OPTIONS, {}),
-		).not.toThrow();
-		expect(() =>
-			validateDeploymentSshOptions(
-				{
-					CONNECTTIMEOUT: "30",
-					ForwardAgent: "yes",
-					StrictHostKeyChecking: "no",
-					SomeFutureDirective: "value",
-				},
-				{},
-			),
-		).not.toThrow();
-	});
-
-	it("ignores options that expose the client even when the user sets them", () => {
-		const ignored = {
-			setenv: "A=1",
-			SENDENV: "SECRET",
-			User: "${SECRET}",
-			RemoteForward: "/tmp/d /var/run/docker.sock",
-		};
-		const kept = { ConnectTimeout: "30", LocalForward: "8080 localhost:80" };
-		expect(
-			validateDeploymentSshOptions(
-				{ ...ignored, ...kept },
-				{ SetEnv: "B=2", User: "me" },
-			),
-		).toEqual({ options: kept, ignored: Object.keys(ignored) });
-	});
-
-	it("collects every denied option into one error", () => {
-		expect(() =>
-			validateDeploymentSshOptions(
-				{
-					ProxyCommand: "evil",
-					LocalCommand: "evil",
-					ConnectTimeout: "30",
-				},
-				{},
-			),
-		).toThrow('change how Coder connects: "ProxyCommand", "LocalCommand".');
-	});
-
-	it("offers the coder.sshConfig escape hatch only for options Coder does not manage", () => {
-		expect(() =>
-			validateDeploymentSshOptions({ LocalCommand: "evil" }, {}),
-		).toThrow(
-			'To allow "LocalCommand", set the option yourself in the "coder.sshConfig" setting',
-		);
-		// Coder always writes the pinned options itself.
-		expect(() =>
-			validateDeploymentSshOptions({ ProxyCommand: "evil" }, {}),
-		).toThrow('Coder manages "ProxyCommand", which cannot be overridden.');
-		expect(() =>
-			validateDeploymentSshOptions({ ProxyCommand: "evil" }, {}),
-		).not.toThrow(/coder\.sshConfig/);
-		// Mixed: each option gets the advice that applies to it.
-		expect(() =>
-			validateDeploymentSshOptions(
-				{ ProxyCommand: "evil", LocalCommand: "evil" },
-				{},
-			),
-		).toThrow(/To allow "LocalCommand".*Coder manages "ProxyCommand"/s);
-	});
-
-	it("skips denied options the user overrides in coder.sshConfig", () => {
-		// Case-insensitive: the user's value wins the merge, so the
-		// deployment's value is never written.
-		expect(() =>
-			validateDeploymentSshOptions(
-				{ ProxyCommand: "deployment value" },
-				{ proxycommand: "user value" },
-			),
-		).not.toThrow();
-		// Only the overridden key is exempt.
-		expect(() =>
-			validateDeploymentSshOptions(
-				{ ProxyCommand: "deployment value", LocalCommand: "evil" },
-				{ ProxyCommand: "user value" },
-			),
-		).toThrow('"LocalCommand"');
+		expect(() => validateDeploymentSshOptions({ [key]: value })).toThrow();
 	});
 });
 

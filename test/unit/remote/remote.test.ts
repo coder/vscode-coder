@@ -14,7 +14,10 @@ import {
 	Remote,
 	workspaceLabelSuffix,
 } from "@/remote/remote";
-import { getGitForWindowsSshConfigPath } from "@/remote/sshConfig";
+import {
+	getGitForWindowsSshConfigPath,
+	validateDeploymentSshOptions,
+} from "@/remote/sshConfig";
 import {
 	resolveSshProperties,
 	SshProxyCommandMissingError,
@@ -86,10 +89,14 @@ vi.mock(import("@/remote/sshSupport"), async (importOriginal) => ({
 	...(await importOriginal()),
 	resolveSshProperties: vi.fn(),
 }));
-vi.mock(import("@/remote/sshConfig"), async (importOriginal) => ({
-	...(await importOriginal()),
-	getGitForWindowsSshConfigPath: vi.fn(),
-}));
+vi.mock(import("@/remote/sshConfig"), async (importOriginal) => {
+	const original = await importOriginal();
+	return {
+		...original,
+		getGitForWindowsSshConfigPath: vi.fn(),
+		validateDeploymentSshOptions: vi.fn(original.validateDeploymentSshOptions),
+	};
+});
 
 const SAFE_HOSTNAME = "coder.example.com";
 const REMOTE_AUTHORITY =
@@ -601,6 +608,41 @@ describe("Remote", () => {
 			expect(config.proxycommand).toContain("--usage-app=future-editor-next ");
 			expect(config.sendenv).toBe("CODER_SSH_SESSION_TYPE");
 			expect(config.permitlocalcommand).toBe("no");
+		});
+
+		it("keeps Coder's pinned options and host over the deployment's", async () => {
+			const config = await writeConfig({
+				HostName: "other.example.com",
+				UserKnownHostsFile: "",
+				StrictHostKeyChecking: "ask",
+			});
+			expect(config).toMatchObject({
+				userknownhostsfile: "/dev/null",
+				stricthostkeychecking: "no",
+			});
+			expect(config).not.toHaveProperty("hostname");
+		});
+
+		it("keeps Coder's pinned options over unfiltered deployment options, not the user's", async () => {
+			const deployment = {
+				ProxyCommand: "other",
+				StrictHostKeyChecking: "ask",
+				UserKnownHostsFile: "",
+				PermitLocalCommand: "yes",
+			};
+			vi.mocked(validateDeploymentSshOptions).mockReturnValue({
+				options: deployment,
+				ignored: [],
+			});
+			const context = createRemote();
+			context.config.set("coder.sshConfig", ["StrictHostKeyChecking yes"]);
+			const config = await writeConfig(deployment, context);
+			expect(config).toMatchObject({
+				proxycommand: expect.stringContaining("--usage-app="),
+				stricthostkeychecking: "yes",
+				userknownhostsfile: "/dev/null",
+				permitlocalcommand: "no",
+			});
 		});
 
 		it("ignores deployment SetEnv and SendEnv, warning until dismissed", async () => {

@@ -13,6 +13,13 @@
   troubleshooting guide, opening the relay section when connected through a
   relay.
 
+### Changed
+
+- **Breaking:** of the SSH options your deployment sets, only connection
+  settings such as timeouts, keepalives, and algorithms are applied. The rest,
+  including options that used to stop the connection, are skipped with a
+  warning; add any you need to `coder.sshConfig`.
+
 ### Fixed
 
 - Links that open a workspace or dev container are rejected before any prompt

@@ -923,9 +923,6 @@ export class Remote {
 			await readSshConfig(userConfigPath),
 		);
 
-		// Options the user set themselves win the merge below, so they are exempt
-		// from the deny list. Both sources are local and already trusted: whoever
-		// can write the SSH config could write any Host block directly.
 		const userConfigSsh = vscode.workspace
 			.getConfiguration("coder")
 			.get<string[]>("sshConfig", []);
@@ -936,7 +933,6 @@ export class Remote {
 			const deploymentConfig = await workspaceClient.getDeploymentSSHConfig();
 			const { options, ignored } = validateDeploymentSshOptions(
 				deploymentConfig.ssh_config_options,
-				{ ...configSshOptions, ...userConfig },
 			);
 			deploymentSshConfig = options;
 			if (ignored.length > 0) {
@@ -958,32 +954,37 @@ export class Remote {
 			}
 		}
 
-		// Merge SSH config from three sources (highest to lowest priority):
-		// 1. User's VS Code coder.sshConfig setting
-		// 2. coder config-ssh --ssh-option flags from the CLI block
-		// 3. Deployment SSH config from the coderd API
-		// Only 3 is deny listed; 1 and 2 are the user's own options.
-		const sshConfigOverrides = mergeSshConfigValues(
-			mergeSshConfigValues(deploymentSshConfig, configSshOptions),
-			userConfig,
-		);
-
-		const proxyCommand = buildSshProxyCommand({
-			pathResolver: this.pathResolver,
-			binaryPath,
-			cliAuth,
-			logArgs: await this.getLogArgs(logDir),
-			sessionApp,
-			hostPrefix,
-		});
-
-		const sshValues: SshValues = {
-			Host: hostPrefix + `*`,
-			ProxyCommand: proxyCommand,
-			ConnectTimeout: "0",
+		const pinnedSshValues = {
+			ProxyCommand: buildSshProxyCommand({
+				pathResolver: this.pathResolver,
+				binaryPath,
+				cliAuth,
+				logArgs: await this.getLogArgs(logDir),
+				sessionApp,
+				hostPrefix,
+			}),
 			StrictHostKeyChecking: "no",
 			UserKnownHostsFile: "/dev/null",
 			PermitLocalCommand: "no",
+		};
+
+		// Merge SSH config from three sources (highest to lowest priority):
+		// 1. User's VS Code coder.sshConfig setting
+		// 2. coder config-ssh --ssh-option flags from the CLI block
+		// 3. Deployment SSH config from the coderd API, with the pinned values over it
+		// Only 3 is allow listed; 1 and 2 are the user's own options.
+		const sshConfigOverrides = mergeSshConfigValues(
+			mergeSshConfigValues(
+				mergeSshConfigValues(deploymentSshConfig, pinnedSshValues),
+				configSshOptions,
+			),
+			userConfig,
+		);
+
+		const sshValues: SshValues = {
+			Host: hostPrefix + `*`,
+			...pinnedSshValues,
+			ConnectTimeout: "0",
 			LogLevel: "ERROR",
 			ServerAliveInterval: "10",
 			ServerAliveCountMax: "3",
