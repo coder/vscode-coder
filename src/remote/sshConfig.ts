@@ -430,7 +430,7 @@ export async function readSshConfig(filePath: string): Promise<string> {
 	try {
 		return await readFile(filePath, "utf-8");
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+		if (hasErrorCode(error, "ENOENT")) {
 			return "";
 		}
 		throw error;
@@ -627,7 +627,7 @@ async function getFileMode(filePath: string): Promise<number> {
 	try {
 		return (await stat(filePath)).mode;
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+		if (hasErrorCode(error, "ENOENT")) {
 			return 0o600;
 		}
 		throw error;
@@ -671,7 +671,7 @@ async function writeTemp(
 		await writeFile(tempPath, raw, { encoding: "utf-8", flag: "wx", mode });
 	} catch (err) {
 		// On EEXIST this write did not create the path, so it must not delete it.
-		if ((err as NodeJS.ErrnoException).code !== "EEXIST") {
+		if (!hasErrorCode(err, "EEXIST")) {
 			await discardTemp(tempPath, logger);
 		}
 		throw new Error(
@@ -722,6 +722,13 @@ async function discardTemp(tempPath: string, logger: Logger): Promise<void> {
 	} catch (unlinkErr) {
 		logger.warn("Failed to clean up temp SSH config file", tempPath, unlinkErr);
 	}
+}
+
+function hasErrorCode(
+	error: unknown,
+	code: string,
+): error is NodeJS.ErrnoException {
+	return error instanceof Error && "code" in error && error.code === code;
 }
 
 /**
