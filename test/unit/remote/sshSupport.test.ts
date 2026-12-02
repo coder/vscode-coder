@@ -2,34 +2,35 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { describe, it, expect, onTestFinished, vi } from "vitest";
+import { describe, it, expect, onTestFinished } from "vitest";
 
 import {
 	computeSshProperties,
 	resolveSshProperties,
+	SshProxyCommandMissingError,
 } from "@/remote/sshSupport";
+
+import { stubPlatform } from "../../utils/platform";
 
 describe.skipIf(spawnSync("ssh", ["-V"]).error)(
 	"resolveSshProperties",
 	{ timeout: 30_000 },
 	() => {
 		it("follows Include and Match with ssh on PATH", async () => {
-			// ssh expands ~ from HOME when set, which may not be the home directory.
-			vi.stubEnv("HOME", os.homedir());
-			onTestFinished(() => {
-				vi.unstubAllEnvs();
-			});
-			// Windows OpenSSH reads only ~/ include paths as absolute.
 			const dir = await fs.mkdtemp(path.join(os.homedir(), "coder-ssh-g-"));
 			onTestFinished(() => fs.rm(dir, { recursive: true, force: true }));
 			const config = path.join(dir, "config");
 			const included = path.join(dir, "included");
-			const includePath = path
-				.relative(os.homedir(), included)
-				.replaceAll("\\", "/");
+			// The spellings the extension writes on Windows when ssh homes differ:
+			// Windows OpenSSH before 8.0 reads only /C:/... paths.
+			const forward = included.replaceAll("\\", "/");
+			const includeArgs =
+				process.platform === "win32"
+					? `"/${forward}" "/${forward[0].toLowerCase()}${forward.slice(2)}"`
+					: `"${included}"`;
 			await fs.writeFile(
 				config,
-				`Host coder-*\n  ProxyCommand coder ssh %h\n  PermitLocalCommand no\nMatch all\n  Include "~/${includePath}"\n`,
+				`Host coder-*\n  ProxyCommand coder ssh %h\n  PermitLocalCommand no\nMatch all\n  Include ${includeArgs}\n`,
 			);
 			await fs.writeFile(
 				included,
@@ -60,21 +61,25 @@ describe.skipIf(spawnSync("ssh", ["-V"]).error)(
 				config,
 				'Include "~/coder-ssh-g-missing/*.conf"\nHost other\n  ProxyCommand coder ssh %h\n',
 			);
-			await expect(
-				resolveSshProperties(undefined, "coder-ws", config),
-			).rejects.toThrow(
-				/^ssh -G resolved no ProxyCommand\n[^]*coder-ssh-g-missing\/\*\.conf matched no files/,
-			);
+			const error = await resolveSshProperties(
+				undefined,
+				"coder-ws",
+				config,
+			).catch((error: unknown) => error);
+			expect(error).toBeInstanceOf(SshProxyCommandMissingError);
+			expect(error).toMatchObject({
+				message: expect.stringMatching(
+					/^ssh -G resolved no ProxyCommand\n[^]*coder-ssh-g-missing\/\*\.conf matched no files/,
+				),
+				// Windows OpenSSH prints paths with doubled backslashes.
+				configFiles: [expect.stringContaining(path.basename(dir))],
+			});
 		});
 	},
 );
 
 it("rejects a Windows batch file without running it", async () => {
-	const realPlatform = process.platform;
-	Object.defineProperty(process, "platform", { value: "win32" });
-	onTestFinished(() => {
-		Object.defineProperty(process, "platform", { value: realPlatform });
-	});
+	stubPlatform("win32");
 	await expect(
 		resolveSshProperties("C:\\wrappers\\ssh.BAT", "coder-ws", undefined),
 	).rejects.toThrow("batch");

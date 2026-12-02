@@ -14,8 +14,11 @@ import {
 	Remote,
 	workspaceLabelSuffix,
 } from "@/remote/remote";
-import { getHomeSshConfigPath } from "@/remote/sshConfig";
-import { resolveSshProperties } from "@/remote/sshSupport";
+import { getGitForWindowsSshConfigPath } from "@/remote/sshConfig";
+import {
+	resolveSshProperties,
+	SshProxyCommandMissingError,
+} from "@/remote/sshSupport";
 import { MementoManager } from "@/storage/mementoManager";
 import { PathResolver } from "@/storage/pathResolver";
 import { SecretsManager } from "@/storage/secretsManager";
@@ -85,7 +88,7 @@ vi.mock(import("@/remote/sshSupport"), async (importOriginal) => ({
 }));
 vi.mock(import("@/remote/sshConfig"), async (importOriginal) => ({
 	...(await importOriginal()),
-	getHomeSshConfigPath: vi.fn(),
+	getGitForWindowsSshConfigPath: vi.fn(),
 }));
 
 const SAFE_HOSTNAME = "coder.example.com";
@@ -578,9 +581,10 @@ describe("Remote", () => {
 		async function writeConfig(
 			sshConfigOptions?: Record<string, string>,
 			{ remote } = createRemote(),
+			resolveError = new Error("no ssh"),
 		) {
 			useEditor("cursor");
-			vi.mocked(resolveSshProperties).mockRejectedValue(new Error("no ssh"));
+			vi.mocked(resolveSshProperties).mockRejectedValue(resolveError);
 			const method = "writeRemoteSshConfig";
 			return remote[method]({
 				workspaceClient: mockClient(undefined, sshConfigOptions),
@@ -621,12 +625,12 @@ describe("Remote", () => {
 			]);
 		});
 
-		describe("HOME ssh config on Windows", () => {
-			const homeConfig = "/h/.ssh/config";
+		describe("Git for Windows ssh config", () => {
+			const gitConfig = "/h/.ssh/config";
 
-			/** Connects while Git for Windows ssh would read `homeConfig`. */
-			async function writeWithHomeConfig(configFile?: string) {
-				vi.mocked(getHomeSshConfigPath).mockReturnValue(homeConfig);
+			/** Connects while Git for Windows ssh would read `gitConfig`. */
+			async function writeWithGitConfig(configFile?: string) {
+				vi.mocked(getGitForWindowsSshConfigPath).mockReturnValue(gitConfig);
 				const logger = createMockLogger();
 				const context = createRemote(logger);
 				context.config.set("remote.SSH.configFile", configFile);
@@ -634,30 +638,65 @@ describe("Remote", () => {
 				return logger;
 			}
 
-			interface HomeConfigCase {
+			interface GitConfigCase {
 				configFile?: string;
 				included: boolean;
 			}
-			it.each<HomeConfigCase>([
+			it.each<GitConfigCase>([
 				{ included: true },
 				{ configFile: "/mock/ssh/config", included: false },
 			])(
 				"includes the Coder config: $included with -F $configFile",
 				async ({ configFile, included }) => {
-					await writeWithHomeConfig(configFile);
-					expect(vol.existsSync(homeConfig)).toBe(included);
+					await writeWithGitConfig(configFile);
+					expect(vol.existsSync(gitConfig)).toBe(included);
 				},
 			);
 
 			it("warns and still connects when it cannot be written", async () => {
 				vol.fromJSON({ "/h": "not a directory" });
-				const logger = await writeWithHomeConfig();
+				const logger = await writeWithGitConfig();
 				expect(logger.warn).toHaveBeenCalledWith(
-					"Failed to include the Coder SSH config in",
-					homeConfig,
+					`Failed to include the Coder SSH config in ${gitConfig}, so Git for Windows ssh will not find Coder hosts`,
 					expect.any(Error),
 				);
 			});
+		});
+
+		it.each([
+			{
+				configFiles: ["/home/me/.ssh/config"],
+				read: "It read /home/me/.ssh/config.",
+			},
+			{ configFiles: [], read: "It read no SSH config." },
+		])(
+			"warns when ssh misses the Coder config, listing $configFiles",
+			async ({ configFiles, read }) => {
+				const context = createRemote();
+				const error = new SshProxyCommandMissingError(
+					configFiles
+						.map((file) => `debug1: Reading configuration data ${file}`)
+						.join("\n"),
+				);
+				await writeConfig(undefined, context, error);
+				const [message] = context.userInteraction
+					.getMessageCalls()
+					.map((call) => call.message);
+				const includeDir = new PathResolver(
+					"/mock/global",
+					"/mock/log",
+				).getSshConfigDir();
+				expect(message).toContain(
+					`did not read the Coder SSH config in ${includeDir}`,
+				);
+				expect(message).toContain(read);
+			},
+		);
+
+		it("connects silently when ssh cannot run", async () => {
+			const context = createRemote();
+			await writeConfig(undefined, context);
+			expect(context.userInteraction.getMessageCalls()).toEqual([]);
 		});
 	});
 
