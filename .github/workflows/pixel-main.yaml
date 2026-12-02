@@ -1,0 +1,39 @@
+name: Pixel Main
+
+# Snapshots main, and manually dispatched branches, with PIXEL_KEY. Pull
+# requests go through pixel.yaml and pixel-snapshot.yaml instead.
+on:
+  push:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+cache-mode: read
+
+jobs:
+  snapshot:
+    name: Snapshot
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    if: github.repository_owner == 'coder'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup pnpm, Node.js, and dependencies
+        uses: ./.github/actions/pnpm-setup
+
+      - name: Install Chromium
+        uses: ./.github/actions/playwright-chromium
+
+      # Builds the Storybook (buildCommand in pixel.jsonc) and snapshots it.
+      - name: Snapshot
+        run: pnpm pixel-storybook:ci
+        env:
+          PIXEL_KEY: ${{ secrets.PIXEL_KEY }}
+          # Auto-approve on mainline to avoid blocking CI after squash merges.
+          PIXEL_AUTO_REVIEW: ${{ github.ref == 'refs/heads/main' }}

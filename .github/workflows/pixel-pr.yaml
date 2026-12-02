@@ -1,0 +1,40 @@
+name: Pixel
+
+# Pull requests, forks included, only build Storybook here and never see
+# PIXEL_KEY. When this workflow finishes, pixel-snapshot.yaml snapshots the
+# uploaded Storybook from the default branch.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+cache-mode: read
+
+# Cancel superseded runs of the same pull request.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    if: github.repository_owner == 'coder'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup pnpm, Node.js, and dependencies
+        uses: ./.github/actions/pnpm-setup
+
+      - run: pnpm storybook:ci
+
+      - name: Upload Storybook
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: storybook
+          path: storybook-static/
+          if-no-files-found: error
+          retention-days: 1
