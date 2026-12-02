@@ -15,6 +15,9 @@
 
 ### Fixed
 
+- Links that open a workspace or dev container are rejected before any prompt
+  or request when the owner, workspace, or agent name contains characters
+  Coder names cannot have.
 - Open an app's latest status in the Workspaces panel with a click or Enter to return to its terminal session or see its details.
 - App statuses in the legacy workspace tree views open on the workspace's owner and the agent that reported them.
 - Workspace row labels keep the workspace name, Agent badge, and owner separated for assistive technology.

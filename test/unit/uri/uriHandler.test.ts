@@ -356,6 +356,46 @@ describe("uriHandler", () => {
 		});
 	});
 
+	describe("unsafe identifiers", () => {
+		it.each(
+			["owner", "workspace", "agent"].flatMap((param) =>
+				["a/b", "..", "a?b", "a#b", "a%2Fb"].map((value) => ({
+					param,
+					value,
+				})),
+			),
+		)(
+			"rejects $param=$value before prompting or calling the API",
+			async ({ param, value }) => {
+				const t = createTestContext();
+				const query = new URLSearchParams({
+					owner: "o",
+					workspace: "w",
+					agent: "a",
+					devContainerName: "c",
+					devContainerFolder: "/f",
+					[param]: value,
+				}).toString();
+
+				for (const path of ["/open", "/openDevContainer"]) {
+					await t.open(withUrl(query), path);
+				}
+
+				expect(t.showErrorMessage).toHaveBeenCalledTimes(2);
+				expect(t.showErrorMessage).toHaveBeenCalledWith(
+					"Failed to handle URI",
+					expect.objectContaining({
+						detail: expect.stringContaining("unsupported characters"),
+					}),
+					OPEN_CODER_OUTPUT_ACTION,
+				);
+				expect(maybeAskUrl).not.toHaveBeenCalled();
+				expect(t.commands.open).not.toHaveBeenCalled();
+				expect(t.commands.openDevContainer).not.toHaveBeenCalled();
+			},
+		);
+	});
+
 	describe("deployment setup", () => {
 		interface RouteCase {
 			path: string;
