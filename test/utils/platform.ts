@@ -11,10 +11,12 @@ export function isWindows(): boolean {
 
 /** Overrides `process.platform` for the rest of the test. */
 export function stubPlatform(platform: NodeJS.Platform): void {
-	const realPlatform = process.platform;
-	Object.defineProperty(process, "platform", { value: platform });
+	const stub: NodeJS.Process = Object.create(process, {
+		platform: { value: platform },
+	});
+	vi.stubGlobal("process", stub);
 	onTestFinished(() => {
-		Object.defineProperty(process, "platform", { value: realPlatform });
+		vi.unstubAllGlobals();
 	});
 }
 
