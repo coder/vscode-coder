@@ -954,32 +954,37 @@ export class Remote {
 			}
 		}
 
-		// Merge SSH config from three sources (highest to lowest priority):
-		// 1. User's VS Code coder.sshConfig setting
-		// 2. coder config-ssh --ssh-option flags from the CLI block
-		// 3. Deployment SSH config from the coderd API
-		// Only 3 is allow listed; 1 and 2 are the user's own options.
-		const sshConfigOverrides = mergeSshConfigValues(
-			mergeSshConfigValues(deploymentSshConfig, configSshOptions),
-			userConfig,
-		);
-
-		const proxyCommand = buildSshProxyCommand({
-			pathResolver: this.pathResolver,
-			binaryPath,
-			cliAuth,
-			logArgs: await this.getLogArgs(logDir),
-			sessionApp,
-			hostPrefix,
-		});
-
-		const sshValues: SshValues = {
-			Host: hostPrefix + `*`,
-			ProxyCommand: proxyCommand,
-			ConnectTimeout: "0",
+		const pinnedSshValues = {
+			ProxyCommand: buildSshProxyCommand({
+				pathResolver: this.pathResolver,
+				binaryPath,
+				cliAuth,
+				logArgs: await this.getLogArgs(logDir),
+				sessionApp,
+				hostPrefix,
+			}),
 			StrictHostKeyChecking: "no",
 			UserKnownHostsFile: "/dev/null",
 			PermitLocalCommand: "no",
+		};
+
+		// Merge SSH config from three sources (highest to lowest priority):
+		// 1. User's VS Code coder.sshConfig setting
+		// 2. coder config-ssh --ssh-option flags from the CLI block
+		// 3. Deployment SSH config from the coderd API, with the pinned values over it
+		// Only 3 is allow listed; 1 and 2 are the user's own options.
+		const sshConfigOverrides = mergeSshConfigValues(
+			mergeSshConfigValues(
+				mergeSshConfigValues(deploymentSshConfig, pinnedSshValues),
+				configSshOptions,
+			),
+			userConfig,
+		);
+
+		const sshValues: SshValues = {
+			Host: hostPrefix + `*`,
+			...pinnedSshValues,
+			ConnectTimeout: "0",
 			LogLevel: "ERROR",
 			ServerAliveInterval: "10",
 			ServerAliveCountMax: "3",
