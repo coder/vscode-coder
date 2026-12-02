@@ -606,7 +606,7 @@ describe("Remote", () => {
 		it("keeps Coder's pinned options and host over the deployment's", async () => {
 			const config = await writeConfig({
 				HostName: "other.example.com",
-				UserKnownHostsFile: "~/.ssh/known_hosts",
+				UserKnownHostsFile: "",
 				StrictHostKeyChecking: "ask",
 			});
 			expect(config).toMatchObject({
@@ -718,13 +718,13 @@ describe("Remote", () => {
 			{
 				name: "disables autostart by default",
 				expected:
-					"ssh --disable-autostart --stdio --usage-app=vscode --network-info-dir <dir> --ssh-host-prefix coder-vscode.coder.example.com-- %n",
+					"ssh --disable-autostart --stdio --usage-app=vscode --network-info-dir <dir> --ssh-host-prefix coder-vscode.coder.example.com-- %h",
 			},
 			{
 				name: "passes the user's flags ahead of the managed ones",
 				flags: ["--wait=yes"],
 				expected:
-					"ssh --wait=yes --stdio --usage-app=vscode --network-info-dir <dir> --ssh-host-prefix coder-vscode.coder.example.com-- %n",
+					"ssh --wait=yes --stdio --usage-app=vscode --network-info-dir <dir> --ssh-host-prefix coder-vscode.coder.example.com-- %h",
 			},
 		])("$name", ({ flags, expected }) => {
 			const config = new MockConfigurationProvider();
@@ -798,7 +798,7 @@ describe("Remote", () => {
 				pathResolver.getNetworkInfoPath(),
 				"--ssh-host-prefix",
 				"coder-vscode.coder.example.com--",
-				"%n",
+				"%h",
 			]);
 		});
 	});

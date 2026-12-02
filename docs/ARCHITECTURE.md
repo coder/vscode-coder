@@ -92,7 +92,7 @@ Host coder-cursor.dev.coder.com--*
   ConnectTimeout 0
   LogLevel ERROR
   PermitLocalCommand no
-  ProxyCommand /tmp/coder --global-config /home/kyle/.config/Cursor/User/globalStorage/coder.coder-remote/dev.coder.com ssh --stdio --usage-app=cursor --network-info-dir /home/kyle/.config/Cursor/User/globalStorage/coder.coder-remote/net --ssh-host-prefix coder-cursor.dev.coder.com-- %n
+  ProxyCommand /tmp/coder --global-config /home/kyle/.config/Cursor/User/globalStorage/coder.coder-remote/dev.coder.com ssh --stdio --usage-app=cursor --network-info-dir /home/kyle/.config/Cursor/User/globalStorage/coder.coder-remote/net --ssh-host-prefix coder-cursor.dev.coder.com-- %h
   SendEnv CODER_SSH_SESSION_TYPE
   ServerAliveCountMax 3
   ServerAliveInterval 10

@@ -191,7 +191,6 @@ const ALLOWED_DEPLOYMENT_KEYS: ReadonlySet<Lowercase<string>> = new Set([
 	"connectionattempts",
 	"connecttimeout",
 	"controlmaster",
-	"controlpath",
 	"controlpersist",
 	"escapechar",
 	"exitonforwardfailure",
@@ -200,7 +199,6 @@ const ALLOWED_DEPLOYMENT_KEYS: ReadonlySet<Lowercase<string>> = new Set([
 	"hostbasedacceptedalgorithms",
 	"hostkeyalgorithms",
 	"identitiesonly",
-	"ignoreunknown",
 	"ipqos",
 	"kbdinteractiveauthentication",
 	"kbdinteractivedevices",
@@ -230,8 +228,8 @@ const ALLOWED_DEPLOYMENT_KEYS: ReadonlySet<Lowercase<string>> = new Set([
 
 /**
  * Validate SSH options sent by the Coder deployment, removing the ones outside
- * the allow list.
- * @throws {Error} when an option is malformed or repeated in another case.
+ * the allow list or repeated in another case.
+ * @throws {Error} when an option is malformed.
  */
 export function validateDeploymentSshOptions(
 	options: Record<string, unknown>,
@@ -240,15 +238,14 @@ export function validateDeploymentSshOptions(
 	ignored: string[];
 } {
 	validateSshConfigOptions(options);
-	const keys = Object.keys(options);
-	if (new Set(keys.map(lowercase)).size !== keys.length) {
-		throw new Error(
-			"The Coder deployment set an SSH option more than once in different cases.",
+	const lowerKeys = Object.keys(options).map(lowercase);
+	const ignored = Object.keys(options).filter((_key, i) => {
+		const lower = lowerKeys[i];
+		return (
+			!ALLOWED_DEPLOYMENT_KEYS.has(lower) ||
+			lowerKeys.indexOf(lower) !== lowerKeys.lastIndexOf(lower)
 		);
-	}
-	const ignored = keys.filter(
-		(key) => !ALLOWED_DEPLOYMENT_KEYS.has(lowercase(key)),
-	);
+	});
 	return {
 		options: Object.fromEntries(
 			Object.entries(options).filter(([key]) => !ignored.includes(key)),

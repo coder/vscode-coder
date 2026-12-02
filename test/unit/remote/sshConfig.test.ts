@@ -832,10 +832,11 @@ describe("validateDeploymentSshOptions", () => {
 		const allowed = {
 			CONNECTTIMEOUT: "30",
 			serveraliveinterval: "5",
-			ControlPath: "~/.ssh/coder-%C",
+			ControlMaster: "auto",
 		};
 		const ignored = {
 			ProxyCommand: "other",
+			ControlPath: "~/.ssh/other",
 			localcommand: "echo hi",
 			HostName: "other.example.com",
 			HostKeyAlias: "other",
@@ -852,10 +853,17 @@ describe("validateDeploymentSshOptions", () => {
 		});
 	});
 
-	it("rejects an option repeated in another case", () => {
-		expect(() =>
-			validateDeploymentSshOptions({ LogLevel: "ERROR", loglevel: "DEBUG" }),
-		).toThrow("more than once in different cases");
+	it("ignores an option repeated in another case", () => {
+		expect(
+			validateDeploymentSshOptions({
+				LogLevel: "ERROR",
+				ConnectTimeout: "30",
+				loglevel: "DEBUG",
+			}),
+		).toEqual({
+			options: { ConnectTimeout: "30" },
+			ignored: ["LogLevel", "loglevel"],
+		});
 	});
 
 	interface MalformedCase {

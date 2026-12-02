@@ -1213,7 +1213,7 @@ export function buildSshProxyCommand(options: ProxyCommandOptions): string {
 		...options.logArgs,
 		"--ssh-host-prefix",
 		options.hostPrefix,
-		"%n",
+		"%h",
 	];
 	// User SSH flags are included first; internally-managed flags
 	// are appended last so they take precedence.
