@@ -92,7 +92,7 @@ Host coder-cursor.dev.coder.com--*
   ConnectTimeout 0
   LogLevel ERROR
   PermitLocalCommand no
-  ProxyCommand /tmp/coder --global-config /home/kyle/.config/Cursor/User/globalStorage/coder.coder-remote/dev.coder.com ssh --stdio --usage-app=cursor --network-info-dir /home/kyle/.config/Cursor/User/globalStorage/coder.coder-remote/net --ssh-host-prefix coder-cursor.dev.coder.com-- %h
+  ProxyCommand /tmp/coder --global-config /home/kyle/.config/Cursor/User/globalStorage/coder.coder-remote/dev.coder.com ssh --stdio --usage-app=cursor --network-info-dir /home/kyle/.config/Cursor/User/globalStorage/coder.coder-remote/net --ssh-host-prefix coder-cursor.dev.coder.com-- %n
   SendEnv CODER_SSH_SESSION_TYPE
   ServerAliveCountMax 3
   ServerAliveInterval 10
@@ -103,10 +103,9 @@ Host coder-cursor.dev.coder.com--*
 Options merge from three sources, highest priority first: the
 `coder.sshConfig` setting, `--ssh-option` flags from a `coder config-ssh`
 block, and the deployment's SSH config. Only the deployment's options are
-deny-listed (`DENIED_DEPLOYMENT_KEYS` in `src/remote/sshConfig.ts`), since the
-other two are the user's own. Deployment options that send local environment
-variables or sockets to the workspace are ignored with a warning
-(`IGNORED_DEPLOYMENT_KEYS`). The user's
+filtered, since the other two are the user's own: options outside
+`ALLOWED_DEPLOYMENT_KEYS` in `src/remote/sshConfig.ts` are ignored with a
+warning. The user's
 `SetEnv` and `SendEnv` values accumulate across sources. The session app goes
 to the CLI as `--usage-app` and to the agent as `CODER_SSH_SESSION_TYPE`, set in the
 environment ssh inherits and forwarded with `SendEnv`. It is the editor's URI

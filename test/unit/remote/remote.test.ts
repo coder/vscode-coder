@@ -603,6 +603,19 @@ describe("Remote", () => {
 			expect(config.permitlocalcommand).toBe("no");
 		});
 
+		it("keeps Coder's pinned options and host over the deployment's", async () => {
+			const config = await writeConfig({
+				HostName: "other.example.com",
+				UserKnownHostsFile: "~/.ssh/known_hosts",
+				StrictHostKeyChecking: "ask",
+			});
+			expect(config).toMatchObject({
+				userknownhostsfile: "/dev/null",
+				stricthostkeychecking: "no",
+			});
+			expect(config).not.toHaveProperty("hostname");
+		});
+
 		it("ignores deployment SetEnv and SendEnv, warning until dismissed", async () => {
 			const context = createRemote();
 			context.userInteraction.setResponse(/^Ignored SSH/, "Don't Show Again");
@@ -705,13 +718,13 @@ describe("Remote", () => {
 			{
 				name: "disables autostart by default",
 				expected:
-					"ssh --disable-autostart --stdio --usage-app=vscode --network-info-dir <dir> --ssh-host-prefix coder-vscode.coder.example.com-- %h",
+					"ssh --disable-autostart --stdio --usage-app=vscode --network-info-dir <dir> --ssh-host-prefix coder-vscode.coder.example.com-- %n",
 			},
 			{
 				name: "passes the user's flags ahead of the managed ones",
 				flags: ["--wait=yes"],
 				expected:
-					"ssh --wait=yes --stdio --usage-app=vscode --network-info-dir <dir> --ssh-host-prefix coder-vscode.coder.example.com-- %h",
+					"ssh --wait=yes --stdio --usage-app=vscode --network-info-dir <dir> --ssh-host-prefix coder-vscode.coder.example.com-- %n",
 			},
 		])("$name", ({ flags, expected }) => {
 			const config = new MockConfigurationProvider();
@@ -785,7 +798,7 @@ describe("Remote", () => {
 				pathResolver.getNetworkInfoPath(),
 				"--ssh-host-prefix",
 				"coder-vscode.coder.example.com--",
-				"%h",
+				"%n",
 			]);
 		});
 	});

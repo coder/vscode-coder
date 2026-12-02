@@ -923,9 +923,6 @@ export class Remote {
 			await readSshConfig(userConfigPath),
 		);
 
-		// Options the user set themselves win the merge below, so they are exempt
-		// from the deny list. Both sources are local and already trusted: whoever
-		// can write the SSH config could write any Host block directly.
 		const userConfigSsh = vscode.workspace
 			.getConfiguration("coder")
 			.get<string[]>("sshConfig", []);
@@ -936,7 +933,6 @@ export class Remote {
 			const deploymentConfig = await workspaceClient.getDeploymentSSHConfig();
 			const { options, ignored } = validateDeploymentSshOptions(
 				deploymentConfig.ssh_config_options,
-				{ ...configSshOptions, ...userConfig },
 			);
 			deploymentSshConfig = options;
 			if (ignored.length > 0) {
@@ -962,7 +958,7 @@ export class Remote {
 		// 1. User's VS Code coder.sshConfig setting
 		// 2. coder config-ssh --ssh-option flags from the CLI block
 		// 3. Deployment SSH config from the coderd API
-		// Only 3 is deny listed; 1 and 2 are the user's own options.
+		// Only 3 is allow listed; 1 and 2 are the user's own options.
 		const sshConfigOverrides = mergeSshConfigValues(
 			mergeSshConfigValues(deploymentSshConfig, configSshOptions),
 			userConfig,
@@ -1217,7 +1213,7 @@ export function buildSshProxyCommand(options: ProxyCommandOptions): string {
 		...options.logArgs,
 		"--ssh-host-prefix",
 		options.hostPrefix,
-		"%h",
+		"%n",
 	];
 	// User SSH flags are included first; internally-managed flags
 	// are appended last so they take precedence.
