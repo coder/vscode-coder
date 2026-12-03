@@ -18,7 +18,7 @@ import { CertificateError } from "./error/certificateError";
 import { CrossOriginRedirectError } from "./error/crossOriginRedirectError";
 import { reportInputValidationError } from "./error/inputValidationError";
 import { errToStr, getErrorDetail, toError } from "./error/normalize";
-import { serverFeatureSet } from "./featureSet";
+import { serverFeatureSet, type ServerFeatureSet } from "./featureSet";
 import {
 	ActivationTelemetry,
 	type ActivationTracer,
@@ -177,27 +177,41 @@ async function doActivate(
 	);
 	ctx.subscriptions.push(announcementManager);
 
-	// The deprecated Tasks panel only shows on deployments old enough to
-	// still support it, which requires fetching the deployment version.
-	const updateTasksSupported = async () => {
-		let supported = false;
-		if (deploymentManager.session.current.kind === "signedIn") {
-			try {
-				const buildInfo = await client.getBuildInfo();
-				supported = serverFeatureSet(semver.parse(buildInfo.version)).tasks;
-			} catch (error) {
-				output.warn(
-					"Unable to fetch deployment version for Tasks panel",
-					error,
-				);
-			}
+	// Fetches the deployment's capabilities once per session, shared between
+	// the deprecated Tasks panel context and workspace actions.
+	let serverFeaturesPromise: Promise<ServerFeatureSet> | undefined;
+	const getServerFeatures = (): Promise<ServerFeatureSet> => {
+		if (deploymentManager.session.current.kind !== "signedIn") {
+			return Promise.resolve(serverFeatureSet(null));
 		}
-		contextManager.set("coder.tasksSupported", supported);
+		if (!serverFeaturesPromise) {
+			const session = deploymentManager.session.current;
+			const promise = client
+				.getBuildInfo()
+				.then((buildInfo) => serverFeatureSet(semver.parse(buildInfo.version)))
+				.catch((error: unknown) => {
+					if (deploymentManager.session.current === session) {
+						serverFeaturesPromise = undefined;
+					}
+					output.warn("Unable to fetch deployment version", error);
+					return serverFeatureSet(null);
+				});
+			serverFeaturesPromise = promise;
+		}
+		return serverFeaturesPromise;
+	};
+	const updateTasksSupported = async () => {
+		const session = deploymentManager.session.current;
+		const features = await getServerFeatures();
+		if (deploymentManager.session.current === session) {
+			contextManager.set("coder.tasksSupported", features.tasks);
+		}
 	};
 	void updateTasksSupported();
 
 	ctx.subscriptions.push(
 		deploymentManager.session.onDidChange(() => {
+			serverFeaturesPromise = undefined;
 			void updateTasksSupported();
 		}),
 	);
@@ -262,6 +276,7 @@ async function doActivate(
 			commands,
 			telemetryService,
 			output,
+			getServerFeatures,
 		),
 		output,
 	);

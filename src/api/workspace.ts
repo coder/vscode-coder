@@ -198,16 +198,12 @@ export async function updateWorkspaceViaApi(
 ): Promise<void> {
 	const workspace = await rereadForUpdate(ctx.client, prepared, ctx.signal);
 	announceUpdate(ctx.write, workspace);
-	if (serverFeatures.onSuccessBuild) {
-		await runBuild(ctx, workspace.id, oneBuildUpdate(workspace, parameters));
-		return;
-	}
 	const start = {
 		template_version_id: workspace.template_active_version_id,
 		rich_parameter_values: parameters,
 	};
 	await (workspace.latest_build.status === "running"
-		? stopThenStart(ctx, workspace, start)
+		? restartWorkspace(ctx, workspace, serverFeatures, start)
 		: runBuild(ctx, workspace.id, { transition: "start", ...start }));
 }
 
@@ -346,43 +342,39 @@ export async function startWorkspaceViaApi(
 }
 
 /**
- * Restart a workspace on its current template version. Uses one `on_success`
- * build on 2.36+ when the workspace is on the active version (unset
- * `on_success.template_version_id` starts on the active version, and pinning it
- * requires template update permission); otherwise stops and starts in two builds.
+ * Restart with `start`, by default on the last build's version. Uses one
+ * `on_success` build on 2.36+ unless a plain restart is outdated, since an
+ * unpinned `on_success` start moves to the active version.
  */
-export function restartWorkspace(
+export async function restartWorkspace(
 	ctx: BuildContext,
 	workspace: Workspace,
 	serverFeatures: ServerFeatureSet,
+	start?: Pick<BuildRequest, "template_version_id" | "rich_parameter_values">,
 ): Promise<WorkspaceBuild> {
-	if (serverFeatures.onSuccessBuild && !workspace.outdated) {
+	if (serverFeatures.onSuccessBuild && (start || !workspace.outdated)) {
 		return runBuild(ctx, workspace.id, {
 			transition: "stop",
-			on_success: { transition: "start" },
+			on_success: {
+				transition: "start",
+				...(start?.rich_parameter_values && {
+					rich_parameter_values: start.rich_parameter_values,
+				}),
+			},
 		});
 	}
-	return stopThenStart(ctx, workspace, {
-		template_version_id: workspace.latest_build.template_version_id,
-	});
-}
-
-/**
- * Stop, then start with `start`, refusing to start over a build that superseded
- * the stop. Returns the start build.
- */
-async function stopThenStart(
-	ctx: BuildContext,
-	workspace: Workspace,
-	start: Pick<BuildRequest, "template_version_id" | "rich_parameter_values">,
-): Promise<WorkspaceBuild> {
 	const stop = await runBuild(ctx, workspace.id, { transition: "stop" });
 	if (await nextBuild(ctx, stop)) {
 		throw new Error(
 			`${createWorkspaceIdentifier(workspace)} changed after stopping, so it was not started again, to avoid overwriting another operation.`,
 		);
 	}
-	return runBuild(ctx, workspace.id, { transition: "start", ...start });
+	return runBuild(ctx, workspace.id, {
+		transition: "start",
+		...(start ?? {
+			template_version_id: workspace.latest_build.template_version_id,
+		}),
+	});
 }
 
 /** The build that replaced `build` as the latest, read up to `polls` times a second apart. */
