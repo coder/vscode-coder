@@ -97,12 +97,15 @@ workflow can create them, after the approval.
 
 1. Check that the changelog lists all the important changes.
 2. Update the package.json version and add a version heading to the changelog,
-   and merge that to `main`.
+   and merge that to `main`, or to a `release/*` branch for a pre-release. Only
+   maintainers and admins can create `release/*` branches, and changing one
+   takes a reviewed pull request, as on `main`.
 3. Run the [Release workflow](https://github.com/coder/vscode-coder/actions/workflows/release.yaml) on `main`
    (Actions → Release → Run workflow) with:
    - `version`: `v<version>` (e.g. `v1.19.0`), matching package.json at the
      commit.
-   - `commit`: the full SHA of the commit on `main` to release.
+   - `commit`: the full SHA of the commit to release. It must be on `main`,
+     except for a pre-release, which can also come from a `release/*` branch.
    - `prerelease`: checked for a pre-release (published with `--pre-release`).
 
    From the command line:
@@ -112,10 +115,19 @@ workflow can create them, after the approval.
      -f version=v1.19.0 -f commit="$(git rev-parse origin/main)" -f prerelease=false
    ```
 
-4. A member of `clients` other than you approves the `release-approval`
-   deployment. The workflow then tags the commit, builds it, publishes to the
-   VS Code Marketplace and Open VSX, and creates a draft GitHub release.
+4. A member of `clients` other than you reviews the commit linked in the run's
+   summary, not the branch tip, and approves the `release-approval`
+   deployment. The workflow then tags the commit, builds it, checks the VSIX
+   manifest, publishes to the VS Code Marketplace and Open VSX, and creates a
+   draft GitHub release.
 5. Update the draft release with the changelog contents and publish it.
 
-Versions only go up, every release (pre-release or stable) gets its own tag
-`v<version>` and its own commit, and only commits on `main` can be released.
+The workflow runs one release at a time, and a run waiting for approval holds
+up the ones after it, so reject or cancel a run that should not go out. Each
+new version must be higher than the last and use a commit that has not been
+released, and a stable release must descend from the latest release on `main`.
+To retry, use the same version, commit, and `prerelease` setting. Tags created
+before the workflow recorded the channel cannot be retried by a new dispatch.
+
+`pnpm test` covers the release checks in `test/unit/releaseWorkflow.test.ts`.
+It needs Bash, Git, jq, and yq v4, and skips the suite on Windows.
