@@ -546,13 +546,19 @@ async function findSshLogInDir(dirPath: string): Promise<string | undefined> {
 	return remoteSshLog ? path.join(dirPath, remoteSshLog) : undefined;
 }
 
-// Regex patterns to find the SSH port from Remote SSH extension logs.
-// `ms-vscode-remote.remote-ssh`: `-> socksPort <port> ->` or `between local port <port>`
-// `codeium.windsurf-remote-openssh`, `jeanp413.open-remote-ssh`, `google.antigravity-remote-openssh`: `=> <port>(socks) =>`
-// `anysphere.remote-ssh`: `Socks port: <port>`, or in 1.1+ the `-D`/`-L` port of the logged ssh command
-// that pipes in `cursor_remote_install_*`, which the connection report's command does not
-const RemoteSSHLogPortRegex =
-	/(?:-> socksPort (\d+) ->|between local port (\d+)|=> (\d+)\(socks\) =>|Socks port: (\d+)|Launching SSH server via shell with command: [^\n]*?cursor_remote_install_[^\n]*? -(?:D (\d+)|L "127\.0\.0\.1:(\d+):))/g;
+/** Lines each Remote-SSH extension logs with the SSH process's local port. */
+const REMOTE_SSH_PORT_PATTERNS: readonly RegExp[] = [
+	// ms-vscode-remote.remote-ssh
+	/-> socksPort (?<port>\d+) ->/g,
+	/between local port (?<port>\d+)/g,
+	// codeium.windsurf-remote-openssh, jeanp413.open-remote-ssh, google.antigravity-remote-openssh
+	/=> (?<port>\d+)\(socks\) =>/g,
+	// anysphere.remote-ssh before 1.1.5
+	/Socks port: (?<port>\d+)/g,
+	// anysphere.remote-ssh 1.1.5+: the connection's ssh command, which pipes in
+	// the install script (its connection report command does not)
+	/Launching SSH server via shell with command: [^\n]*?cursor_remote_install_[^\n]*? -(?:D |L "127\.0\.0\.1:)(?<port>\d+)/g,
+];
 
 /**
  * Given the contents of a Remote - SSH log file, find the most recent port
@@ -562,7 +568,14 @@ const RemoteSSHLogPortRegex =
  * Returns null if no port is found.
  */
 export function findPort(text: string): number | null {
-	const lastMatch = [...text.matchAll(RemoteSSHLogPortRegex)].at(-1);
-	const port = lastMatch?.slice(1).find((group) => group !== undefined);
-	return port ? Number.parseInt(port) : null;
+	let latest: { index: number; port: number } | undefined;
+	for (const pattern of REMOTE_SSH_PORT_PATTERNS) {
+		for (const match of text.matchAll(pattern)) {
+			const port = match.groups?.port;
+			if (port && (latest === undefined || match.index > latest.index)) {
+				latest = { index: match.index, port: Number.parseInt(port) };
+			}
+		}
+	}
+	return latest?.port ?? null;
 }
