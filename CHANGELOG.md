@@ -42,6 +42,11 @@
   into Windows Server 2019, when `HOME` points somewhere other than your user
   profile, and with every Windows OpenSSH version when `HOME` contains
   non-ASCII characters.
+- In Cursor with its Remote-SSH extension 1.1.5 or later, the status bar shows the
+  workspace connection's latency.
+- In Cursor, and for deployments at an IPv6 address in every editor, the window
+  title and recent folders label Coder workspaces as `Coder: owner∕workspace`
+  instead of Remote-SSH's `SSH` label.
 
 ## [v1.18.3](https://github.com/coder/vscode-coder/releases/tag/v1.18.3) 2026-11-25
 

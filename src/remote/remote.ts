@@ -64,6 +64,7 @@ import {
 	SESSION_TYPE_ENV,
 	SSH_PROXY_SETTINGS,
 } from "./environment";
+import { labelFormatterAuthority } from "./labelFormatter";
 import { migrateAuthToSecretsStorage } from "./migration";
 import {
 	getGitForWindowsSshConfigPath,
@@ -1180,9 +1181,7 @@ export class Remote {
 		// under the key "memento/cachedResourceLabelFormatters2".
 		return vscodeProposed.workspace.registerResourceLabelFormatter({
 			scheme: "vscode-remote",
-			// authority is optional but VS Code prefers formatters that most
-			// accurately match the requested authority, so we include it.
-			authority: remoteAuthority,
+			authority: labelFormatterAuthority(remoteAuthority),
 			formatting: {
 				label: "${path}",
 				separator: "/",
