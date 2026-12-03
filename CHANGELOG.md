@@ -5,48 +5,54 @@
      from published versions since it shows up in the VS Code extension changelog
      tab and is confusing to users. Add it back between releases if needed. -->
 
-## Unreleased
+## [v1.18.4](https://github.com/coder/vscode-coder/releases/tag/v1.18.4) 2026-12-03
 
 ### Added
 
-- The slow-connection warning tooltip now links to the networking
-  troubleshooting guide, opening the relay section when connected through a
-  relay.
+- The slow-connection warning tooltip links to the networking troubleshooting
+  guide. When you connect through a relay, it opens the relay section.
 
 ### Changed
 
 - **Breaking:** of the SSH options your deployment sets, only connection
   settings such as timeouts, keepalives, and algorithms are applied. The rest,
   including options that used to stop the connection, are skipped with a
-  warning; add any you need to `coder.sshConfig`.
+  warning. To keep any of them, add them to `coder.sshConfig`.
 
 ### Fixed
 
-- Links that open a workspace or dev container are rejected before any prompt
-  or request when the owner, workspace, or agent name contains characters
-  Coder names cannot have.
-- Open an app's latest status in the Workspaces panel with a click or Enter to return to its terminal session or see its details.
-- App statuses in the legacy workspace tree views open on the workspace's owner and the agent that reported them.
-- Workspace row labels keep the workspace name, Agent badge, and owner separated for assistive technology.
-- Workspaces with many agents no longer scan the whole agent list for each tree row.
-- Agent chat badges survive a temporarily empty workspace list without extra chat lookups. Use **Refresh Workspaces** to check for chat changes.
-- **Refresh Workspaces** resumes live updates, such as agent metadata, that stopped after an unrecoverable connection error, once access is restored.
 - On Linux and macOS, workspaces connect when `HOME` points somewhere other
   than your account's home directory, which is where ssh looks.
 - On Windows, workspaces connect with Git for Windows ssh when your home folder
   is a network drive such as `H:\` or a UNC path and `HOME` is not set, and
   when `HOME` is in MSYS form such as `/h`.
-- When Remote-SSH's ssh does not read the Coder SSH config, a warning names the
-  config files it read instead of leaving a generic connection error.
 - On Windows, workspaces connect with Windows OpenSSH 7.x, such as the one built
   into Windows Server 2019, when `HOME` points somewhere other than your user
   profile, and with every Windows OpenSSH version when `HOME` contains
   non-ASCII characters.
-- In Cursor with its Remote-SSH extension 1.1.5 or later, the status bar shows the
-  workspace connection's latency.
+- In Cursor with its Remote-SSH extension 1.1.5 or later, the status bar shows
+  the workspace connection's latency.
 - In Cursor, and for deployments at an IPv6 address in every editor, the window
   title and recent folders label Coder workspaces as `Coder: owner∕workspace`
   instead of Remote-SSH's `SSH` label.
+- When Remote-SSH's ssh does not read the Coder SSH config, a warning names the
+  config files it read instead of showing a generic connection error.
+- If a link that opens a workspace or dev container has an owner, workspace, or
+  agent name with characters Coder names can't contain, the link is rejected
+  before any prompt or request.
+- To return to an app's terminal session or see its details, click its latest
+  status in the Workspaces panel or press Enter on it.
+- In the workspace tree views, app statuses open on the workspace's owner and
+  the agent that reported them.
+- Screen readers announce the workspace name, **Agent** badge, and owner in a
+  workspace row as separate items.
+- Workspaces with many agents no longer scan the whole agent list for each tree
+  row.
+- Agent chat badges stay in place when the workspace list is briefly empty,
+  without extra chat lookups. To check for chat changes, click
+  **Refresh Workspaces**.
+- After an unrecoverable connection error stops live updates such as agent
+  metadata, **Refresh Workspaces** resumes them once access is restored.
 
 ## [v1.18.3](https://github.com/coder/vscode-coder/releases/tag/v1.18.3) 2026-11-25
 
