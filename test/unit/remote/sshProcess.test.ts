@@ -1080,44 +1080,65 @@ function waitForEvent<T>(
 }
 
 describe("findPort", () => {
-	it.each([[""], ["some random log text without ports"]])(
-		"returns null for <%s>",
-		(input) => {
-			expect(findPort(input)).toBe(null);
+	const host = "coder-vscode.example.com--alice--dev";
+	const cursorReport = `2026-12-03 10:40:00.000 [info] Launching SSH server via shell with command: cat "/home/alice/.cursor/extensions/anysphere.remote-ssh-1.1.19/dist/scripts/connectionReport.sh" | ssh -T -D 50999 ${host} bash --login -c bash`;
+	const windsurfLaunch = `[info] Launching SSH server with command: ssh -v -T -D 50999 ${host} bash -s`;
+
+	interface PortCase {
+		name: string;
+		log: string;
+		port: number | null;
+	}
+	// Multi-line logs hold a connection and a reconnect; the reconnect's port wins.
+	it.each<PortCase>([
+		{ name: "an empty log", log: "", port: null },
+		{ name: "Cursor's connection report", log: cursorReport, port: null },
+		{ name: "a Windsurf launch command", log: windsurfLaunch, port: null },
+		{
+			name: "ms-vscode-remote.remote-ssh 0.129",
+			log: `[10:30:41.200] Starting forwarding server. local port 50001 -> socksPort 50000 -> remotePort 40000
+[10:35:00.000] Spawned SSH tunnel between local port 50100 and remote target socket /run/user/1000/code.sock`,
+			port: 50100,
 		},
-	);
-
-	it.each([
-		[
-			"ms-vscode-remote.remote-ssh",
-			"[10:30:45] SSH established -> socksPort 12345 -> ready",
-			12345,
-		],
-		[
-			"ms-vscode-remote.remote-ssh[2]",
-			"Forwarding between local port 54321 and remote",
-			54321,
-		],
-		[
-			"devin/open-remote-ssh/antigravity",
-			"[INFO] Connection => 9999(socks) => target",
-			9999,
-		],
-		[
-			"anysphere.remote-ssh",
-			"[DEBUG] Initialized Socks port: 8888 proxy",
-			8888,
-		],
-	])("finds port from %s log format", (_name, input, expected) => {
-		expect(findPort(input)).toBe(expected);
-	});
-
-	it("returns most recent port when multiple matches exist", () => {
-		const log = `
-[10:30:00] Starting connection -> socksPort 1111 -> initialized
-[10:30:05] Reconnecting => 2222(socks) => retry
-[10:30:10] Final connection Socks port: 3333 established
-		`;
-		expect(findPort(log)).toBe(3333);
+		{
+			name: "jeanp413.open-remote-ssh",
+			log: `[Trace  - 10:30:41.200] Creating forwarding server 50001(local) => 50000(socks) => 40000(remote)
+[Trace  - 10:35:00.000] Creating forwarding server 50101(local) => 50100(socks) => 40000(remote)`,
+			port: 50100,
+		},
+		{
+			name: "windsurf-remote-openssh and antigravity-remote-openssh",
+			log: `[info] Launching SSH server with command: ssh -v -T -D 50000 ${host} bash -s
+[info] SSH askpass server listening on local port: 50002
+[info] Creating forwarding server 50001(local) => 50000(socks) => 40000(remote)
+[info] Launching SSH server with command: ssh -v -T -D 50100 ${host} bash -s
+[info] Creating forwarding server 50101(local) => 50100(socks) => 40000(remote)`,
+			port: 50100,
+		},
+		{
+			name: "anysphere.remote-ssh 1.0.32",
+			log: `2026-12-03 10:30:40.000 [info] Launching SSH server via shell with command: cat "/tmp/cursor_remote_install_0b1c.sh" | ssh -T -D 50000 ${host} bash --login -c bash
+2026-12-03 10:30:41.000 [info] [remote-ssh] Resolved exec server. Socks port: 50000
+2026-12-03 10:35:00.000 [info] Launching SSH server via shell with command: cat "/tmp/cursor_remote_install_0b1c.sh" | ssh -T -D 50100 ${host} bash --login -c bash
+2026-12-03 10:35:01.000 [info] [remote-ssh] Resolved authority: {"host":"127.0.0.1","port":50101}. Socks port: 50100
+${cursorReport}`,
+			port: 50100,
+		},
+		{
+			name: "anysphere.remote-ssh 1.1.19 SOCKS transport",
+			log: `2026-12-03 10:30:40.000 [info] Launching SSH server via shell with command: cat "/tmp/cursor_remote_install_0b1c.sh" | ssh -T -F "/home/alice/.ssh/config" -D 50000 ${host} bash --login -c bash
+2026-12-03 10:30:40.001 [info] Establishing SSH connection: cat "/tmp/cursor_remote_install_0b1c.sh" | ssh -T -F "/home/alice/.ssh/config" -D 50000 ${host} bash --login -c bash
+2026-12-03 10:35:00.000 [info] Launching SSH server via shell with command: cat "/tmp/cursor_remote_install_0b1c.sh" | ssh -T -F "/home/alice/.ssh/config" -D 50100 ${host} bash --login -c bash
+${cursorReport}`,
+			port: 50100,
+		},
+		{
+			name: "anysphere.remote-ssh 1.1.19 socket transport on Windows",
+			log: `2026-12-03 10:30:40.000 [info] Launching SSH server via shell with command: type "C:\\Users\\alice\\AppData\\Local\\Temp\\cursor_remote_install_0b1c.sh" | ssh -T -o ExitOnForwardFailure=yes -L "127.0.0.1:50000:/run/user/1000/code.sock" -L "127.0.0.1:50001:/run/user/1000/mux.sock" ${host} bash --login -c bash
+2026-12-03 10:35:00.000 [info] Launching SSH server via shell with command: type "C:\\Users\\alice\\AppData\\Local\\Temp\\cursor_remote_install_0b1c.sh" | ssh -T -o ExitOnForwardFailure=yes -L "127.0.0.1:50100:/run/user/1000/code.sock" -L "127.0.0.1:50101:/run/user/1000/mux.sock" ${host} bash --login -c bash`,
+			port: 50100,
+		},
+	])("finds port $port in $name", ({ log, port }) => {
+		expect(findPort(log)).toBe(port);
 	});
 });

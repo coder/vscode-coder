@@ -546,12 +546,19 @@ async function findSshLogInDir(dirPath: string): Promise<string | undefined> {
 	return remoteSshLog ? path.join(dirPath, remoteSshLog) : undefined;
 }
 
-// Regex patterns to find the SSH port from Remote SSH extension logs.
-// `ms-vscode-remote.remote-ssh`: `-> socksPort <port> ->` or `between local port <port>`
-// `codeium.windsurf-remote-openssh`, `jeanp413.open-remote-ssh`, `google.antigravity-remote-openssh`: `=> <port>(socks) =>`
-// `anysphere.remote-ssh`: `Socks port: <port>`
-const RemoteSSHLogPortRegex =
-	/(?:-> socksPort (\d+) ->|between local port (\d+)|=> (\d+)\(socks\) =>|Socks port: (\d+))/g;
+/** Lines each Remote-SSH extension logs with the SSH process's local port. */
+const REMOTE_SSH_PORT_PATTERNS: readonly RegExp[] = [
+	// ms-vscode-remote.remote-ssh
+	/-> socksPort (?<port>\d+) ->/g,
+	/between local port (?<port>\d+)/g,
+	// codeium.windsurf-remote-openssh, jeanp413.open-remote-ssh, google.antigravity-remote-openssh
+	/=> (?<port>\d+)\(socks\) =>/g,
+	// anysphere.remote-ssh before 1.1.5
+	/Socks port: (?<port>\d+)/g,
+	// anysphere.remote-ssh 1.1.5+: the connection's ssh command, which pipes in
+	// the install script (its connection report command does not)
+	/Launching SSH server via shell with command: [^\n]*?cursor_remote_install_[^\n]*? -(?:D |L "127\.0\.0\.1:)(?<port>\d+)/g,
+];
 
 /**
  * Given the contents of a Remote - SSH log file, find the most recent port
@@ -561,20 +568,14 @@ const RemoteSSHLogPortRegex =
  * Returns null if no port is found.
  */
 export function findPort(text: string): number | null {
-	const allMatches = [...text.matchAll(RemoteSSHLogPortRegex)];
-	if (allMatches.length === 0) {
-		return null;
+	let latest: { index: number; port: number } | undefined;
+	for (const pattern of REMOTE_SSH_PORT_PATTERNS) {
+		for (const match of text.matchAll(pattern)) {
+			const port = match.groups?.port;
+			if (port && (latest === undefined || match.index > latest.index)) {
+				latest = { index: match.index, port: Number.parseInt(port) };
+			}
+		}
 	}
-
-	// Get the last match, which is the most recent port.
-	const lastMatch = allMatches[allMatches.length - 1];
-	// Each capture group corresponds to a different Remote SSH extension log format:
-	// [0] full match, [1] and [2] ms-vscode-remote.remote-ssh,
-	// [3] devin/windsurf/open-remote-ssh/antigravity, [4] anysphere.remote-ssh
-	const portStr = lastMatch[1] || lastMatch[2] || lastMatch[3] || lastMatch[4];
-	if (!portStr) {
-		return null;
-	}
-
-	return Number.parseInt(portStr);
+	return latest?.port ?? null;
 }
