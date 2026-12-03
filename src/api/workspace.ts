@@ -207,7 +207,7 @@ export async function updateWorkspaceViaApi(
 		rich_parameter_values: parameters,
 	};
 	await (workspace.latest_build.status === "running"
-		? restartWorkspace(ctx, workspace, start)
+		? stopThenStart(ctx, workspace, start)
 		: runBuild(ctx, workspace.id, { transition: "start", ...start }));
 }
 
@@ -346,15 +346,35 @@ export async function startWorkspaceViaApi(
 }
 
 /**
- * Restart with `start`, by default on the last build's version, refusing to
- * start over a build that superseded the stop. Returns the start build.
+ * Restart a workspace on its current template version. Uses one `on_success`
+ * build on 2.36+ when the workspace is on the active version (unset
+ * `on_success.template_version_id` starts on the active version, and pinning it
+ * requires template update permission); otherwise stops and starts in two builds.
  */
-export async function restartWorkspace(
+export function restartWorkspace(
 	ctx: BuildContext,
 	workspace: Workspace,
-	start: Pick<BuildRequest, "template_version_id" | "rich_parameter_values"> = {
+	serverFeatures: ServerFeatureSet,
+): Promise<WorkspaceBuild> {
+	if (serverFeatures.onSuccessBuild && !workspace.outdated) {
+		return runBuild(ctx, workspace.id, {
+			transition: "stop",
+			on_success: { transition: "start" },
+		});
+	}
+	return stopThenStart(ctx, workspace, {
 		template_version_id: workspace.latest_build.template_version_id,
-	},
+	});
+}
+
+/**
+ * Stop, then start with `start`, refusing to start over a build that superseded
+ * the stop. Returns the start build.
+ */
+async function stopThenStart(
+	ctx: BuildContext,
+	workspace: Workspace,
+	start: Pick<BuildRequest, "template_version_id" | "rich_parameter_values">,
 ): Promise<WorkspaceBuild> {
 	const stop = await runBuild(ctx, workspace.id, { transition: "stop" });
 	if (await nextBuild(ctx, stop)) {
