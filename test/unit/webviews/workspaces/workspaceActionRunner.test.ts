@@ -25,8 +25,6 @@ import type {
 	WorkspaceStatus,
 } from "coder/site/src/api/typesGenerated";
 
-import type { ServerFeatureSet } from "@/featureSet";
-
 import type { WorkspaceAction } from "@repo/shared";
 
 vi.mock("@/api/workspace", async (importOriginal) => ({
@@ -53,12 +51,6 @@ const ALLOWS: Record<WorkspaceAction, [WorkspaceStatus, string?]> = {
 	update: ["stopped", "Update and Start"],
 };
 
-const SERVER_FEATURES: ServerFeatureSet = {
-	tasks: false,
-	onSuccessBuild: true,
-	customSessionAppNames: false,
-};
-
 const withStatus = (status: WorkspaceStatus, outdated = false) =>
 	workspace({ outdated, latest_build: { status } });
 
@@ -74,6 +66,7 @@ function setup(latest: Workspace, warningChoice?: string) {
 	const { sink, service } = createTelemetryHarness();
 	const client = {
 		getWorkspace: vi.fn(() => Promise.resolve(latest)),
+		getBuildInfo: vi.fn(() => Promise.resolve({ version: "v2.36.0" } as never)),
 		postWorkspaceBuild: vi.fn(() => Promise.resolve(latest.latest_build)),
 	};
 	const session = new TestSessionStore();
@@ -87,7 +80,6 @@ function setup(latest: Workspace, warningChoice?: string) {
 		connected,
 		service,
 		createMockLogger(),
-		() => Promise.resolve(SERVER_FEATURES),
 	);
 	const triggered = (action: string) =>
 		sink.eventsNamed(`workspace.${action}.triggered`);
@@ -136,9 +128,10 @@ describe("WorkspaceActionRunner", () => {
 				expect(updateWorkspaceViaApi).toHaveBeenCalledWith(
 					expect.objectContaining({ signal: expect.any(AbortSignal) }),
 					latest,
-					expect.objectContaining({ onSuccessBuild: true }),
+					expect.objectContaining({ onSuccessBuild: false }),
 					[{ name: "region", value: "eu" }],
 				);
+				expect(h.client.getBuildInfo).not.toHaveBeenCalled();
 			}
 			if (action === "restart") {
 				expect(restartWorkspace).toHaveBeenCalledWith(
