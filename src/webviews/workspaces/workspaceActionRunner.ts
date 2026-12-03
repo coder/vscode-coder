@@ -1,4 +1,3 @@
-import * as semver from "semver";
 import * as vscode from "vscode";
 
 import { workspaceActions, type WorkspaceAction } from "@repo/shared";
@@ -22,7 +21,6 @@ import {
 } from "../../api/workspace";
 import { throwIfAborted } from "../../error/abort";
 import { errToStr } from "../../error/normalize";
-import { serverFeatureSet } from "../../featureSet";
 import { WorkspaceOperationTelemetry } from "../../instrumentation/workspace";
 import { vscodeProposed } from "../../vscode/proposed";
 
@@ -31,6 +29,7 @@ import type { Workspace } from "coder/site/src/api/typesGenerated";
 import type { CoderApi } from "../../api/coderApi";
 import type { Commands } from "../../commands";
 import type { SessionState } from "../../deployment/sessionStore";
+import type { ServerFeatureSet } from "../../featureSet";
 import type { Logger } from "../../logging/logger";
 import type { TelemetryReporter } from "../../telemetry/reporter";
 
@@ -49,6 +48,7 @@ export class WorkspaceActionRunner {
 		private readonly connected: Pick<Commands, "workspace" | "updateWorkspace">,
 		private readonly telemetry: TelemetryReporter,
 		private readonly logger: Logger,
+		private readonly getServerFeatures: () => Promise<ServerFeatureSet>,
 	) {}
 
 	public async run(listed: Workspace, action: WorkspaceAction): Promise<void> {
@@ -192,11 +192,13 @@ export class WorkspaceActionRunner {
 		await telemetry.traceAction(action, builds);
 	}
 
-	private async serverFeatures(signal?: AbortSignal) {
+	private async serverFeatures(
+		signal?: AbortSignal,
+	): Promise<ServerFeatureSet> {
 		throwIfAborted(signal);
-		const { version } = await this.client.getBuildInfo();
+		const features = await this.getServerFeatures();
 		throwIfAborted(signal);
-		return serverFeatureSet(semver.parse(version));
+		return features;
 	}
 
 	/** Writes each line to the Coder output, tagged with the workspace. */
