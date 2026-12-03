@@ -670,17 +670,59 @@ describe("panel builds", () => {
 			},
 		};
 
-		it("waits for its stop, then starts on the original version", async () => {
-			const h = setup(versions);
+		it("uses one on_success build on 2.36+ when the workspace is up to date", async () => {
+			const h = setup({
+				workspace: { outdated: false },
+				serverFeatures: { onSuccessBuild: true },
+			});
+			const queued = { ...h.workspace.latest_build, id: "server-start" };
+			h.client.getWorkspace.mockResolvedValueOnce({
+				...h.workspace,
+				latest_build: queued,
+			});
 
-			await restartWorkspace(h.ctx, h.workspace);
-
-			expect(h.client.waitForBuild).toHaveBeenCalledTimes(2);
+			await expect(
+				restartWorkspace(h.ctx, h.workspace, h.serverFeatures),
+			).resolves.toBe(queued);
 			expect(h.posted()).toEqual([
-				{ transition: "stop", ...REASON },
-				{ transition: "start", template_version_id: "v-original", ...REASON },
+				{
+					transition: "stop",
+					on_success: { transition: "start" },
+					...REASON,
+				},
+			]);
+			expect(h.client.waitForBuild.mock.calls).toEqual([
+				[expect.objectContaining({ id: "stop-build" }), h.ctx.signal],
+				[queued, h.ctx.signal],
 			]);
 		});
+
+		it.each([
+			{
+				when: "before 2.36",
+				overrides: versions,
+			},
+			{
+				when: "on 2.36+ when the workspace is outdated",
+				overrides: {
+					workspace: { ...versions.workspace, outdated: true },
+					serverFeatures: { onSuccessBuild: true },
+				},
+			},
+		])(
+			"waits for its stop, then starts on the original version $when",
+			async ({ overrides }) => {
+				const h = setup(overrides);
+
+				await restartWorkspace(h.ctx, h.workspace, h.serverFeatures);
+
+				expect(h.client.waitForBuild).toHaveBeenCalledTimes(2);
+				expect(h.posted()).toEqual([
+					{ transition: "stop", ...REASON },
+					{ transition: "start", template_version_id: "v-original", ...REASON },
+				]);
+			},
+		);
 
 		it("does not start over a build that superseded its stop", async () => {
 			const h = setup(versions);
@@ -688,9 +730,9 @@ describe("panel builds", () => {
 				createWorkspace({ latest_build: { id: "another-build" } }),
 			);
 
-			await expect(restartWorkspace(h.ctx, h.workspace)).rejects.toThrow(
-				"changed after stopping",
-			);
+			await expect(
+				restartWorkspace(h.ctx, h.workspace, h.serverFeatures),
+			).rejects.toThrow("changed after stopping");
 			expect(h.client.postWorkspaceBuild).toHaveBeenCalledOnce();
 		});
 
@@ -698,7 +740,9 @@ describe("panel builds", () => {
 			const h = setup(versions);
 			h.abortAfterWait();
 
-			await expect(restartWorkspace(h.ctx, h.workspace)).rejects.toMatchObject({
+			await expect(
+				restartWorkspace(h.ctx, h.workspace, h.serverFeatures),
+			).rejects.toMatchObject({
 				name: "AbortError",
 			});
 			expect(h.client.postWorkspaceBuild).toHaveBeenCalledOnce();

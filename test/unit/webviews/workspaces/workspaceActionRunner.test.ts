@@ -132,12 +132,15 @@ describe("WorkspaceActionRunner", () => {
 					[{ name: "region", value: "eu" }],
 				);
 			}
-			if (action === "start" || action === "restart") {
-				expect(
-					vi.mocked(
-						action === "start" ? startWorkspaceViaApi : restartWorkspace,
-					).mock.calls[0][1],
-				).toBe(latest);
+			if (action === "restart") {
+				expect(restartWorkspace).toHaveBeenCalledWith(
+					expect.objectContaining({ signal: expect.any(AbortSignal) }),
+					latest,
+					expect.objectContaining({ onSuccessBuild: true }),
+				);
+			}
+			if (action === "start") {
+				expect(vi.mocked(startWorkspaceViaApi).mock.calls[0][1]).toBe(latest);
 			}
 			expect(h.triggered(action)).toHaveLength(1);
 		},
