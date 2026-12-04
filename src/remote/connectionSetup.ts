@@ -382,7 +382,7 @@ export class ConnectionSetup {
 			return await resolveSshProperties(sshPath, parts.sshHost, configFile);
 		} catch (error) {
 			if (error instanceof SshProxyCommandMissingError) {
-				this.warnCoderSshConfigNotRead(include.dir, error.configFiles);
+				this.warnCoderSshConfigNotRead(sshPath, include.dir, error.configFiles);
 			}
 			this.logger.warn("ssh -G failed, parsing the SSH config instead", error);
 			return computeSshProperties(
@@ -392,15 +392,17 @@ export class ConnectionSetup {
 		}
 	}
 
-	/** Remote-SSH's ssh ran but missed the include, so the connection will fail. */
+	/** ssh ran but missed the include, so the connection will fail. */
 	private warnCoderSshConfigNotRead(
+		sshPath: string | undefined,
 		includeDir: string,
 		configFiles: string[],
 	): void {
+		const ssh = sshPath ? `The ssh at ${sshPath}` : "The ssh on your PATH";
 		const read = configFiles.join(", ") || "no SSH config";
 		void vscode.window.showWarningMessage(
 			escapeNotificationLinks(
-				`Remote-SSH's ssh did not read the Coder SSH config in ${includeDir}, so it cannot reach Coder workspaces. It read ${read}. Check which ssh Remote-SSH uses and its home directory.`,
+				`${ssh} did not read the Coder SSH config in ${includeDir}, so it cannot reach Coder workspaces. It read ${read}. Check which ssh runs and which home directory it uses.`,
 			),
 		);
 	}
