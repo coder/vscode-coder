@@ -26,6 +26,8 @@ import {
 	CONFIG_CHANGE_DEBOUNCE_MS,
 	watchConfigurationChanges,
 } from "../configWatcher";
+import { ConnectionFailureMonitor } from "../connectionFailure/connectionFailureMonitor";
+import { ConnectionFailurePrompt } from "../connectionFailure/connectionFailurePrompt";
 import { raceWithAbort, throwIfAborted } from "../error/abort";
 import { toError } from "../error/normalize";
 import {
@@ -39,6 +41,7 @@ import {
 	RemoteSetupTelemetry,
 	type RemoteSetupTracer,
 } from "../instrumentation/remoteSetup";
+import { SshTelemetry } from "../instrumentation/ssh";
 import { OAuthSessionManager } from "../oauth/sessionManager";
 import {
 	type CliAuth,
@@ -476,6 +479,24 @@ export class Remote {
 				}),
 			);
 			disposables.push(sshMonitor);
+
+			const failurePrompt = new ConnectionFailurePrompt({
+				safeHostname: parts.safeHostname,
+				remoteAuthority: args.remoteAuthority,
+				workspaceName,
+				mementoManager: this.serviceContainer.getMementoManager(),
+				logger: this.logger,
+			});
+			void failurePrompt.offerForPreviousFailure();
+			const failureMonitor = ConnectionFailureMonitor.start({
+				codeLogDir: this.pathResolver.getCodeLogDir(),
+				telemetry: new SshTelemetry(
+					this.serviceContainer.getTelemetryService(),
+				),
+				logger: this.logger,
+			});
+			failureMonitor.onDidFail(() => void failurePrompt.offerForFailure());
+			disposables.push(failureMonitor);
 
 			this.commands.workspaceLogPath = sshMonitor.getLogFilePath();
 

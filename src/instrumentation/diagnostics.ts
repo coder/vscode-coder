@@ -43,10 +43,10 @@ export interface DiagnosticTrace {
 export class DiagnosticTelemetry {
 	public constructor(private readonly telemetry: TelemetryReporter) {}
 
-	public trace(
+	public trace<T>(
 		command: DiagnosticCommand,
-		fn: (trace: DiagnosticTrace) => Promise<void>,
-	): Promise<void> {
+		fn: (trace: DiagnosticTrace) => Promise<T>,
+	): Promise<T> {
 		return this.telemetry.trace(
 			"command.diagnostic.completed",
 			(span) => fn(new SpanDiagnosticTrace(span)),

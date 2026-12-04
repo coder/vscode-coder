@@ -2,6 +2,7 @@ import { type Dirent } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
+import { isEnoent } from "../common/fs";
 import { type Logger } from "../logging/logger";
 
 export interface CollectedFile {
@@ -136,14 +137,6 @@ export async function collectMatchingFiles(
 
 	await walk(rootPath, 0);
 	return results;
-}
-
-function isEnoent(error: unknown): boolean {
-	return (
-		typeof error === "object" &&
-		error !== null &&
-		(error as { code?: unknown }).code === "ENOENT"
-	);
 }
 
 /** Read the last `length` bytes of `filePath`. */

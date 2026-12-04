@@ -10,8 +10,11 @@ const MAX_URLS = 10;
 const DEPLOYMENT_ACCESS_PREFIX = "coder.access.";
 const SURFACED_BANNERS_PREFIX = "coder.surfacedBanners.";
 const DISMISSED_SSH_OPTIONS_PREFIX = "coder.dismissedSshOptions.";
+const CONNECTION_FAILURE_PREFIX = "coder.connectionFailure.";
 
 const KeysSchema = z.array(z.string());
+
+const CONNECTION_FAILURE_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** Pending values expire after this duration to guard against stale
  * state from crashes or interrupted reloads. */
@@ -78,7 +81,7 @@ export class MementoManager {
 	 * Returns "none" (the default) when no mode was explicitly set.
 	 */
 	public async getAndClearStartupMode(): Promise<StartupMode> {
-		const value = this.getStamped<StartupMode>("startupMode");
+		const value = this.getStamped<StartupMode>("startupMode", PENDING_TTL_MS);
 		if (value !== undefined) {
 			await this.memento.update("startupMode", undefined);
 		}
@@ -130,14 +133,41 @@ export class MementoManager {
 		return this.addKeys(DISMISSED_SSH_OPTIONS_PREFIX + safeHostname, options);
 	}
 
-	/** Clear all per-deployment state (access timestamp, stored key sets). */
+	/** Clear all per-deployment state (access timestamp, stored key sets, connection failure). */
 	public async clearDeploymentData(safeHostname: string): Promise<void> {
 		await Promise.all(
 			[
 				DEPLOYMENT_ACCESS_PREFIX,
 				SURFACED_BANNERS_PREFIX,
 				DISMISSED_SSH_OPTIONS_PREFIX,
+				CONNECTION_FAILURE_PREFIX,
 			].map((prefix) => this.memento.update(prefix + safeHostname, undefined)),
+		);
+	}
+
+	/** Record a failed connection so the next activation offers a support bundle. */
+	public async setConnectionFailure(
+		safeHostname: string,
+		remoteAuthority: string,
+	): Promise<void> {
+		await this.setStamped(
+			CONNECTION_FAILURE_PREFIX + safeHostname,
+			remoteAuthority,
+		);
+	}
+
+	/** The remote authority whose connection failed within the last day. */
+	public getConnectionFailure(safeHostname: string): string | undefined {
+		return this.getStamped<string>(
+			CONNECTION_FAILURE_PREFIX + safeHostname,
+			CONNECTION_FAILURE_TTL_MS,
+		);
+	}
+
+	public async clearConnectionFailure(safeHostname: string): Promise<void> {
+		await this.memento.update(
+			CONNECTION_FAILURE_PREFIX + safeHostname,
+			undefined,
 		);
 	}
 
@@ -162,14 +192,14 @@ export class MementoManager {
 		await this.memento.update(key, { value, setAt: Date.now() });
 	}
 
-	private getStamped<T>(key: string): T | undefined {
+	private getStamped<T>(key: string, ttlMs: number): T | undefined {
 		const raw = this.memento.get<Stamped<T>>(key);
-		if (raw?.setAt !== undefined && Date.now() - raw.setAt <= PENDING_TTL_MS) {
+		if (raw?.setAt !== undefined && Date.now() - raw.setAt <= ttlMs) {
 			return raw.value;
 		}
-		// Expired or legacy, clean up.
+		// Expired or legacy, clean up. Best effort: the value is ignored either way.
 		if (raw !== undefined) {
-			void this.memento.update(key, undefined);
+			void this.memento.update(key, undefined).then(undefined, () => undefined);
 		}
 		return undefined;
 	}

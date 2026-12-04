@@ -66,7 +66,7 @@ function setup() {
 		openWorkspaceInDashboard: vi.fn(() => Promise.resolve()),
 		pingWorkspace: vi.fn(() => Promise.resolve()),
 		speedTest: vi.fn(() => Promise.resolve()),
-		supportBundle: vi.fn(() => Promise.resolve()),
+		supportBundle: vi.fn(() => Promise.resolve(undefined)),
 	} satisfies ConstructorParameters<typeof WorkspacesPanelProvider>[2];
 	const actions = { run: vi.fn(() => Promise.resolve()) };
 	const provider = new WorkspacesPanelProvider(
