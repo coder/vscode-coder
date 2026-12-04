@@ -5,6 +5,7 @@ import {
 	CLIENT_CERT_ALERT,
 	CLIENT_CERT_MESSAGES,
 } from "@/error/clientCertificateError";
+import { CrossOriginRedirectError } from "@/error/crossOriginRedirectError";
 
 type AlertName = keyof typeof CLIENT_CERT_ALERT;
 type AlertTestCase = [AlertName, string];
@@ -40,17 +41,41 @@ describe("ClientCertificateError.fromError", () => {
 		});
 	});
 
-	describe("lowercase patterns", () => {
+	describe("OpenSSL text patterns", () => {
 		it.each<LowercaseTestCase>([
-			["certificate_expired", CLIENT_CERT_ALERT.CERTIFICATE_EXPIRED],
-			["bad_certificate", CLIENT_CERT_ALERT.BAD_CERTIFICATE],
-			["unknown_ca", CLIENT_CERT_ALERT.UNKNOWN_CA],
+			[
+				"sslv3 alert certificate expired",
+				CLIENT_CERT_ALERT.CERTIFICATE_EXPIRED,
+			],
+			["sslv3 alert bad certificate", CLIENT_CERT_ALERT.BAD_CERTIFICATE],
+			["tlsv1 alert unknown ca", CLIENT_CERT_ALERT.UNKNOWN_CA],
 		])("should detect %s", (pattern, expectedCode) => {
 			const certError = ClientCertificateError.fromError(
-				new Error(`SSL error: ${pattern}`),
+				new Error(`SSL routines:ssl3_read_bytes:${pattern}`),
 			);
 			expect(certError).toBeDefined();
 			expect(certError!.alertCode).toBe(expectedCode);
+		});
+
+		it("should ignore an alert name outside an alert", () => {
+			expect(
+				ClientCertificateError.fromError(
+					new Error("getaddrinfo ENOTFOUND certificate_expired.example.com"),
+				),
+			).toBeUndefined();
+		});
+
+		it("should ignore a refused redirect, whose hostname the deployment picks", () => {
+			const redirect = new CrossOriginRedirectError(
+				"https://sslv3_alert_certificate_expired.example.com/",
+			);
+			expect(
+				ClientCertificateError.fromError(
+					new Error(`Redirected request failed: ${redirect.message}`, {
+						cause: redirect,
+					}),
+				),
+			).toBeUndefined();
 		});
 	});
 

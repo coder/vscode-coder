@@ -178,8 +178,9 @@ OpenSSH. Run it unelevated as well as in CI to catch privilege assumptions.
 REST and WebSocket connections to the deployment offer the post-quantum hybrid
 group `X25519MLKEM768` (`src/api/keyExchange.ts`). Electron before 44 does not
 offer it by default, and VS Code's proxy support replaces our agent, so the
-groups are set on each request. Remove the module once the minimum supported
-VS Code ships Electron 44.
+groups are set on each request. A network that drops the larger ClientHello
+this sends fails with a generic connection error, as Chrome would. Remove the
+module once the minimum supported VS Code ships Electron 44.
 
 ## Other features
 

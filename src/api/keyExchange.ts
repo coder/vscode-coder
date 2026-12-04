@@ -55,11 +55,14 @@ export function createKeyExchangeTransport(
 			callback: (res: IncomingMessage) => void,
 		) {
 			options.ecdhCurve = ecdhCurve;
-			// Axios only wires these into follow-redirects for its own transport.
-			if (config.maxRedirects) {
-				options.maxRedirects = config.maxRedirects;
+			// Axios wires these into follow-redirects only for its own transport.
+			// It also wires `auth` and `sensitiveHeaders`, which we don't use;
+			// mirror them here if that changes.
+			const maxRedirects = own(config, "maxRedirects");
+			if (maxRedirects) {
+				options.maxRedirects = maxRedirects;
 			}
-			options.beforeRedirects.config = config.beforeRedirect;
+			options.beforeRedirects.config = own(config, "beforeRedirect");
 			const scheme =
 				options.protocol === "https:"
 					? followRedirects.https
@@ -67,4 +70,12 @@ export function createKeyExchangeTransport(
 			return scheme.request(options, callback);
 		},
 	};
+}
+
+/** Reads an own property only, as axios does, so a polluted prototype can't supply it. */
+function own<K extends keyof AxiosRequestConfig>(
+	config: Pick<AxiosRequestConfig, K>,
+	key: K,
+): AxiosRequestConfig[K] | undefined {
+	return Object.hasOwn(config, key) ? config[key] : undefined;
 }

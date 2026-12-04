@@ -2,20 +2,14 @@ import fs from "node:fs/promises";
 import https from "node:https";
 import tls from "node:tls";
 import { ProxyAgent } from "proxy-agent";
-import {
-	afterAll,
-	beforeAll,
-	describe,
-	expect,
-	it,
-	onTestFinished,
-	vi,
-} from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { WebSocketServer } from "ws";
 
 import { CoderApi } from "@/api/coderApi";
 import { createHttpAgent } from "@/api/httpAgent";
+import { CrossOriginRedirectError } from "@/error/crossOriginRedirectError";
 
+import { startRecordingServer } from "../../mocks/recordingServer";
 import {
 	clearProxyEnv,
 	config,
@@ -46,64 +40,82 @@ vi.mock("@/api/httpAgent", async (importActual) => ({
 
 describe("TLS key exchange", () => {
 	const certPath = getFixturePath("tls", "self-signed.crt");
-	let ca: Buffer;
-	let origin: string;
-	let server: https.Server;
 
-	beforeAll(async () => {
-		ca = await fs.readFile(certPath);
+	/**
+	 * Serves HTTPS and WebSocket with only the test groups. `redirects` maps a
+	 * path to a 302 location; every other path answers 200.
+	 */
+	async function setup(redirects: Record<string, string> = {}) {
+		const ca = await fs.readFile(certPath);
 		vi.mocked(createHttpAgent).mockResolvedValue(
 			new ProxyAgent({ ca, getProxyForUrl: () => "" }),
 		);
-		server = https.createServer(
+		const server = https.createServer(
 			{
 				key: await fs.readFile(getFixturePath("tls", "self-signed.key")),
 				cert: ca,
 				ecdhCurve: TEST_ECDH_CURVE,
 			},
 			(req, res) => {
-				if (req.url === "/old") {
-					res.writeHead(302, { location: "/new" });
+				const location = redirects[req.url ?? ""];
+				if (location) {
+					res.writeHead(302, { location });
 				}
 				res.end();
 			},
 		);
 		new WebSocketServer({ server }).on("connection", (ws) => ws.close());
+		onTestFinished(
+			() => new Promise<void>((resolve) => server.close(() => resolve())),
+		);
 		// The fixture certificate is issued for localhost.
 		await new Promise<void>((resolve) =>
 			server.listen(0, "localhost", resolve),
 		);
-		origin = `https://localhost:${(server.address() as AddressInfo).port}`;
-	});
+		const origin = `https://localhost:${(server.address() as AddressInfo).port}`;
 
-	afterAll(() => server.close());
-
-	function get(options: https.RequestOptions): Promise<number | undefined> {
-		return new Promise((resolve, reject) =>
-			https
-				.get(`${origin}/`, options, (res) => resolve(res.statusCode))
-				.on("error", reject),
-		);
-	}
-
-	function createApi(): CoderApi {
-		new MockConfigurationProvider();
-		const api = CoderApi.create(origin, "token", createMockLogger());
-		onTestFinished(() => api.dispose());
-		return api;
+		const get = (options: https.RequestOptions) =>
+			new Promise<number | undefined>((resolve, reject) =>
+				https
+					.get(`${origin}/`, options, (res) => resolve(res.statusCode))
+					.on("error", reject),
+			);
+		const createApi = () => {
+			new MockConfigurationProvider();
+			const api = CoderApi.create(origin, "token", createMockLogger());
+			onTestFinished(() => api.dispose());
+			return api;
+		};
+		return { ca, get, createApi };
 	}
 
 	it("fails the handshake without the requested groups", async () => {
+		const { ca, get } = await setup();
+
 		await expect(get({ ca })).rejects.toThrow(/HANDSHAKE_FAILURE/);
 	});
 
 	it("offers the groups on REST requests, across redirects", async () => {
+		const { createApi } = await setup({ "/old": "/new" });
+
 		const response = await createApi().getAxiosInstance().get("/old");
 
 		expect(response.status).toBe(200);
 	});
 
+	it("refuses REST redirects to another origin", async () => {
+		const elsewhere = await startRecordingServer();
+		const { createApi } = await setup({ "/moved": `${elsewhere.origin}/api` });
+
+		await expect(
+			createApi().getAxiosInstance().get("/moved"),
+		).rejects.toBeInstanceOf(CrossOriginRedirectError);
+		expect(elsewhere.requests).toHaveLength(0);
+	});
+
 	it("offers the groups on WebSocket connections", async () => {
+		const { createApi } = await setup();
+
 		const socket = await createApi().watchBuildLogsByBuildId("build", []);
 
 		await expect(socket.opened).resolves.toBeUndefined();
@@ -111,6 +123,7 @@ describe("TLS key exchange", () => {
 
 	it("offers the groups from our own agent", async () => {
 		clearProxyEnv();
+		const { get } = await setup();
 		const { createHttpAgent: createRealAgent } =
 			await vi.importActual<typeof import("@/api/httpAgent")>(
 				"@/api/httpAgent",
