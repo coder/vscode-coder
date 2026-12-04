@@ -323,7 +323,7 @@ describe("session app", () => {
 				"/mock/log",
 			).getSshConfigDir();
 			expect(message).toContain(
-				`did not read the Coder SSH config in ${includeDir}`,
+				`The ssh on your PATH did not read the Coder SSH config in ${includeDir}`,
 			);
 			expect(message).toContain(read);
 		},
