@@ -5,6 +5,7 @@ import { type WorkspaceConfiguration } from "vscode";
 import { expandPath } from "../common/fs";
 import { LocalProxySettings, type LocalProxySetting } from "../settings/proxy";
 
+import { getEcdhCurve } from "./keyExchange";
 import { getProxyForUrl, joinNoProxy } from "./proxy";
 
 /** Whether requests carry a TLS client certificate (mTLS). */
@@ -73,6 +74,7 @@ export async function createHttpAgent(
 		key,
 		ca,
 		servername: altHost === "" ? undefined : altHost,
+		ecdhCurve: getEcdhCurve(),
 		// TLS verification is disabled if either:
 		// - http.proxyStrictSSL is false (VS Code's proxy SSL setting)
 		// - coder.insecure is true (backward compatible override for Coder server)

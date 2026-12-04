@@ -173,6 +173,14 @@ Worth knowing:
 `windowsAcl.native.test.ts` drives the real `icacls.exe`, `whoami.exe`, and
 OpenSSH. Run it unelevated as well as in CI to catch privilege assumptions.
 
+## TLS key exchange
+
+REST and WebSocket connections to the deployment offer the post-quantum hybrid
+group `X25519MLKEM768` (`src/api/keyExchange.ts`). Electron before 44 does not
+offer it by default, and VS Code's proxy support replaces our agent, so the
+groups are set on each request. Remove the module once the minimum supported
+VS Code ships Electron 44.
+
 ## Other features
 
 The extension provides several sidebar panels:

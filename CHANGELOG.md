@@ -5,6 +5,14 @@
      from published versions since it shows up in the VS Code extension changelog
      tab and is confusing to users. Add it back between releases if needed. -->
 
+## Unreleased
+
+### Added
+
+- Connections to the Coder deployment prefer the post-quantum hybrid key
+  exchange `X25519MLKEM768` when VS Code and the deployment support it, and fall
+  back to classical key exchange otherwise.
+
 ## [v1.18.4](https://github.com/coder/vscode-coder/releases/tag/v1.18.4) 2026-12-03
 
 ### Added
