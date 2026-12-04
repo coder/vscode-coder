@@ -54,6 +54,7 @@ import {
 
 import { getRefreshCommand, refreshCertificates } from "./certificateRefresh";
 import { createHttpAgent } from "./httpAgent";
+import { createKeyExchangeTransport, getEcdhCurve } from "./keyExchange";
 import {
 	parseApiResponse,
 	VALIDATED_RESPONSES,
@@ -451,6 +452,8 @@ export class CoderApi extends Api implements vscode.Disposable {
 			options: {
 				...configs.options,
 				agent: httpAgent,
+				// On the request too: VS Code's proxy support replaces the agent.
+				ecdhCurve: getEcdhCurve(),
 				followRedirects: true,
 				// A stalled handshake would otherwise never error or retry.
 				handshakeTimeout: DEFAULT_REQUEST_TIMEOUT_MS,
@@ -582,6 +585,7 @@ function setupInterceptors(
 		config.httpsAgent = agent;
 		config.httpAgent = agent;
 		config.proxy = false;
+		config.transport = createKeyExchangeTransport(config, getEcdhCurve());
 
 		return config;
 	});
