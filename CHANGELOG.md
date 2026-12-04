@@ -5,6 +5,14 @@
      from published versions since it shows up in the VS Code extension changelog
      tab and is confusing to users. Add it back between releases if needed. -->
 
+## Unreleased
+
+### Changed
+
+- Restarting an up-to-date workspace from the Workspaces panel on Coder 2.36
+  and later queues the stop and start in one build, so another operation cannot
+  claim the workspace in between.
+
 ## [v1.18.4](https://github.com/coder/vscode-coder/releases/tag/v1.18.4) 2026-12-03
 
 ### Added

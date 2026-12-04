@@ -198,16 +198,12 @@ export async function updateWorkspaceViaApi(
 ): Promise<void> {
 	const workspace = await rereadForUpdate(ctx.client, prepared, ctx.signal);
 	announceUpdate(ctx.write, workspace);
-	if (serverFeatures.onSuccessBuild) {
-		await runBuild(ctx, workspace.id, oneBuildUpdate(workspace, parameters));
-		return;
-	}
 	const start = {
 		template_version_id: workspace.template_active_version_id,
 		rich_parameter_values: parameters,
 	};
 	await (workspace.latest_build.status === "running"
-		? restartWorkspace(ctx, workspace, start)
+		? restartWorkspace(ctx, workspace, serverFeatures, start)
 		: runBuild(ctx, workspace.id, { transition: "start", ...start }));
 }
 
@@ -346,23 +342,39 @@ export async function startWorkspaceViaApi(
 }
 
 /**
- * Restart with `start`, by default on the last build's version, refusing to
- * start over a build that superseded the stop. Returns the start build.
+ * Restart with `start`, by default on the last build's version. Uses one
+ * `on_success` build on 2.36+ unless a plain restart is outdated, since an
+ * unpinned `on_success` start moves to the active version.
  */
 export async function restartWorkspace(
 	ctx: BuildContext,
 	workspace: Workspace,
-	start: Pick<BuildRequest, "template_version_id" | "rich_parameter_values"> = {
-		template_version_id: workspace.latest_build.template_version_id,
-	},
+	serverFeatures: ServerFeatureSet,
+	start?: Pick<BuildRequest, "template_version_id" | "rich_parameter_values">,
 ): Promise<WorkspaceBuild> {
+	if (serverFeatures.onSuccessBuild && (start || !workspace.outdated)) {
+		return runBuild(ctx, workspace.id, {
+			transition: "stop",
+			on_success: {
+				transition: "start",
+				...(start?.rich_parameter_values && {
+					rich_parameter_values: start.rich_parameter_values,
+				}),
+			},
+		});
+	}
 	const stop = await runBuild(ctx, workspace.id, { transition: "stop" });
 	if (await nextBuild(ctx, stop)) {
 		throw new Error(
 			`${createWorkspaceIdentifier(workspace)} changed after stopping, so it was not started again, to avoid overwriting another operation.`,
 		);
 	}
-	return runBuild(ctx, workspace.id, { transition: "start", ...start });
+	return runBuild(ctx, workspace.id, {
+		transition: "start",
+		...(start ?? {
+			template_version_id: workspace.latest_build.template_version_id,
+		}),
+	});
 }
 
 /** The build that replaced `build` as the latest, read up to `polls` times a second apart. */

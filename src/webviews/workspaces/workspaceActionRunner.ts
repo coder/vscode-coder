@@ -22,7 +22,7 @@ import {
 } from "../../api/workspace";
 import { throwIfAborted } from "../../error/abort";
 import { errToStr } from "../../error/normalize";
-import { serverFeatureSet } from "../../featureSet";
+import { serverFeatureSet, type ServerFeatureSet } from "../../featureSet";
 import { WorkspaceOperationTelemetry } from "../../instrumentation/workspace";
 import { vscodeProposed } from "../../vscode/proposed";
 
@@ -177,8 +177,10 @@ export class WorkspaceActionRunner {
 			const parameters = await telemetry.traceParametersPrompt(() =>
 				collectUpdateParameters(this.client, workspace),
 			);
-			const { version } = await this.client.getBuildInfo();
-			const serverFeatures = serverFeatureSet(semver.parse(version));
+			const serverFeatures =
+				workspace.latest_build.status === "running"
+					? await this.serverFeatures(ctx.signal)
+					: serverFeatureSet(null);
 			return telemetry.traceAction("update", () =>
 				updateWorkspaceViaApi(ctx, workspace, serverFeatures, parameters),
 			);
@@ -186,10 +188,26 @@ export class WorkspaceActionRunner {
 		const builds = {
 			start: () => startWorkspaceViaApi(ctx, workspace),
 			stop: () => runBuild(ctx, workspace.id, { transition: "stop" }),
-			restart: () => restartWorkspace(ctx, workspace),
+			restart: async () =>
+				restartWorkspace(
+					ctx,
+					workspace,
+					workspace.outdated
+						? serverFeatureSet(null)
+						: await this.serverFeatures(ctx.signal),
+				),
 			delete: () => runBuild(ctx, workspace.id, { transition: "delete" }),
 		}[action];
 		await telemetry.traceAction(action, builds);
+	}
+
+	private async serverFeatures(
+		signal?: AbortSignal,
+	): Promise<ServerFeatureSet> {
+		throwIfAborted(signal);
+		const { version } = await this.client.getBuildInfo();
+		throwIfAborted(signal);
+		return serverFeatureSet(semver.parse(version));
 	}
 
 	/** Writes each line to the Coder output, tagged with the workspace. */
