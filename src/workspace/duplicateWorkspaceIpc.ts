@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { WindowBroadcast } from "../ipc/windowBroadcast";
 
-import type { Disposable, SecretStorage } from "vscode";
+import type { Disposable, SecretStorage, workspace } from "vscode";
 
 import type { Logger } from "../logging/logger";
 
@@ -22,6 +22,7 @@ const PongMessageSchema = z.object({
 	type: z.literal("pong"),
 	id: z.string(),
 	sessionId: z.string(),
+	workspaceUri: z.string().optional(),
 });
 
 const DuplicateMessageSchema = z.object({
@@ -108,11 +109,21 @@ export class DuplicateWorkspaceIpc {
 		});
 	}
 
-	async sendPong(pingId: string, sessionId: string): Promise<void> {
+	async sendPong(
+		pingId: string,
+		sessionId: string,
+		{
+			workspaceFile,
+			workspaceFolders,
+		}: Pick<typeof workspace, "workspaceFile" | "workspaceFolders">,
+	): Promise<void> {
+		const singleFolder =
+			workspaceFolders?.length === 1 ? workspaceFolders[0] : undefined;
 		await this.responses.send({
 			type: "pong",
 			id: pingId,
 			sessionId,
+			workspaceUri: (workspaceFile ?? singleFolder?.uri)?.toString(),
 		});
 	}
 

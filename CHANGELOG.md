@@ -19,6 +19,17 @@
   including options that used to stop the connection, are skipped with a
   warning. To keep any of them, add them to `coder.sshConfig`.
 
+### Changed
+
+- When a workspace is already open in another window, **Open Without Folder**
+  now uses the current window if it has no folder open, instead of opening
+  another window.
+- Opening a dev container that is already open in another window now offers
+  the same choices as opening a workspace.
+- Opening a folder that is already open in another window from an empty
+  window, such as the one VS Code opens for a dashboard link, now closes the
+  empty window instead of leaving it behind.
+
 ### Fixed
 
 - On Linux and macOS, workspaces connect when `HOME` points somewhere other
