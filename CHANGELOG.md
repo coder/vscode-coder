@@ -5,6 +5,15 @@
      from published versions since it shows up in the VS Code extension changelog
      tab and is confusing to users. Add it back between releases if needed. -->
 
+## Unreleased
+
+### Added
+
+- The extension is now enabled by default in the VS Code Agents window.
+- `Coder: Open Workspace in Agents Window` opens a workspace in the VS Code
+  Agents window, starting it first if needed. It opens the template's
+  directory, or the folder you last opened on the workspace.
+
 ## [v1.18.4](https://github.com/coder/vscode-coder/releases/tag/v1.18.4) 2026-12-03
 
 ### Added
