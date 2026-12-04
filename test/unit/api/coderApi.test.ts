@@ -22,6 +22,7 @@ import {
 } from "@/api/certificateRefresh";
 import { CoderApi, DEFAULT_REQUEST_TIMEOUT_MS } from "@/api/coderApi";
 import { createHttpAgent } from "@/api/httpAgent";
+import { getEcdhCurve } from "@/api/keyExchange";
 import {
 	InvalidApiResponseError,
 	VALIDATED_RESPONSES,
@@ -515,6 +516,7 @@ describe("CoderApi", () => {
 
 			expect(Ws).toHaveBeenCalledWith(wsUrl, undefined, {
 				agent: mockAgent,
+				ecdhCurve: getEcdhCurve(),
 				followRedirects: true,
 				handshakeTimeout: DEFAULT_REQUEST_TIMEOUT_MS,
 				headers: {
@@ -531,6 +533,7 @@ describe("CoderApi", () => {
 
 			expect(Ws).toHaveBeenCalledWith(wsUrl, undefined, {
 				agent: undefined,
+				ecdhCurve: getEcdhCurve(),
 				followRedirects: true,
 				handshakeTimeout: DEFAULT_REQUEST_TIMEOUT_MS,
 				headers: {
@@ -549,6 +552,7 @@ describe("CoderApi", () => {
 
 			expect(Ws).toHaveBeenCalledWith(wsUrl, undefined, {
 				agent: undefined,
+				ecdhCurve: getEcdhCurve(),
 				followRedirects: true,
 				handshakeTimeout: DEFAULT_REQUEST_TIMEOUT_MS,
 				headers: {
@@ -571,6 +575,7 @@ describe("CoderApi", () => {
 
 			expect(Ws).toHaveBeenCalledWith(wsUrl, undefined, {
 				agent: undefined,
+				ecdhCurve: getEcdhCurve(),
 				followRedirects: true,
 				handshakeTimeout: DEFAULT_REQUEST_TIMEOUT_MS,
 				headers: {
