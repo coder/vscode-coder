@@ -456,8 +456,11 @@ export class Commands {
 		});
 	}
 
-	public async supportBundle(target?: WorkspaceTarget): Promise<void> {
-		await this.diagnosticTelemetry.trace("support_bundle", (telemetry) =>
+	/** Returns the saved bundle, or undefined if none was created. */
+	public supportBundle(
+		target?: WorkspaceTarget,
+	): Promise<vscode.Uri | undefined> {
+		return this.diagnosticTelemetry.trace("support_bundle", (telemetry) =>
 			this.runSupportBundle(target, telemetry),
 		);
 	}
@@ -465,7 +468,7 @@ export class Commands {
 	private async runSupportBundle(
 		target: WorkspaceTarget | undefined,
 		telemetry: DiagnosticTrace,
-	): Promise<void> {
+	): Promise<vscode.Uri | undefined> {
 		const resolved = await this.resolveDiagnosticWorkspace(
 			target,
 			"supportBundle",
@@ -554,14 +557,25 @@ export class Commands {
 			return;
 		}
 
-		const action = await vscode.window.showInformationMessage(
-			`Support bundle saved to ${result.value.fsPath}`,
-			"Reveal in File Explorer",
-		);
-		if (action === "Reveal in File Explorer") {
-			await vscode.commands.executeCommand("revealFileInOS", result.value);
+		// Not awaited: the notification can close without resolving.
+		void this.offerToRevealSupportBundle(result.value);
+		return result.value;
+	}
+
+	private async offerToRevealSupportBundle(bundle: vscode.Uri): Promise<void> {
+		try {
+			const action = await vscode.window.showInformationMessage(
+				`Support bundle saved to ${bundle.fsPath}`,
+				"Reveal in File Explorer",
+			);
+			if (action === "Reveal in File Explorer") {
+				await vscode.commands.executeCommand("revealFileInOS", bundle);
+			}
+		} catch (error) {
+			this.logger.warn("Could not reveal the support bundle", error);
 		}
 	}
+
 	private promptSupportBundlePath(): Thenable<vscode.Uri | undefined> {
 		const defaultName = `coder-support-${Math.floor(Date.now() / 1000)}.zip`;
 		return vscode.window.showSaveDialog({
@@ -578,6 +592,7 @@ export class Commands {
 			"",
 			"\u2022 Deployment and workspace diagnostics",
 			"\u2022 Coder extension and connection logs from recent VS Code windows",
+			"\u2022 VS Code window logs, including remote connection events",
 			"\u2022 Remote SSH extension logs",
 			"\u2022 Locally recorded telemetry",
 			"\u2022 Coder extension settings",

@@ -5,6 +5,19 @@
      from published versions since it shows up in the VS Code extension changelog
      tab and is confusing to users. Add it back between releases if needed. -->
 
+## Unreleased
+
+### Added
+
+- Support bundles include the VS Code window log, which records the editor's
+  remote connection and reconnect attempts.
+- When VS Code gives up on the remote connection, the extension offers to
+  create a support bundle, and offers it again after a reload for up to a day.
+
+### Fixed
+
+- Support bundles include logs from Cursor Glass workspaces.
+
 ## [v1.18.4](https://github.com/coder/vscode-coder/releases/tag/v1.18.4) 2026-12-03
 
 ### Added

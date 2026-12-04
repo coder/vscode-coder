@@ -4,6 +4,16 @@ import * as path from "node:path";
 
 import type { Logger } from "../logging/logger";
 
+/** Whether a file system call failed because the path does not exist. */
+export function isEnoent(error: unknown): boolean {
+	return (
+		typeof error === "object" &&
+		error !== null &&
+		"code" in error &&
+		error.code === "ENOENT"
+	);
+}
+
 const transientRenameCodes: ReadonlySet<string> = new Set([
 	"EPERM",
 	"EACCES",

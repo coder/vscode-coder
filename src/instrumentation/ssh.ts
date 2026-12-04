@@ -1,3 +1,4 @@
+import type { ConnectionFailure } from "../connectionFailure/connectionFailureMonitor";
 import type { NetworkInfo } from "../remote/sshProcess";
 import type { TelemetryReporter } from "../telemetry/reporter";
 
@@ -112,6 +113,10 @@ export class SshTelemetry {
 		this.#processStartedAtMs = undefined;
 		this.#processLostAtMs = undefined;
 		this.#lastNetworkSample = undefined;
+	}
+
+	public connectionFailed(kind: ConnectionFailure): void {
+		this.#telemetry.log("ssh.connection.failed", { kind });
 	}
 
 	public networkSampled(network: NetworkInfo): void {

@@ -42,6 +42,12 @@ export const LogLevel = E({
 	Error: 5,
 });
 export const UIKind = E({ Desktop: 1, Web: 2 });
+export const FileType = E({
+	Unknown: 0,
+	File: 1,
+	Directory: 2,
+	SymbolicLink: 64,
+});
 export const InputBoxValidationSeverity = E({
 	Info: 1,
 	Warning: 2,
@@ -290,6 +296,9 @@ export const env = {
 	sessionId: "test-session-id",
 	remoteName: undefined as string | undefined,
 	shell: "/bin/bash",
+	get logLevel(): number {
+		return LogLevel.Info;
+	},
 	get uriScheme(): string {
 		return uriScheme;
 	},
