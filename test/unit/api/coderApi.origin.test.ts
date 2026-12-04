@@ -55,6 +55,16 @@ describe("CoderApi origin scoping", () => {
 		expect(moved.requests).toHaveLength(0);
 	});
 
+	it("refuses a redirect to a host named like a TLS alert", async () => {
+		const deployment = await startRecordingServer(
+			() => "https://sslv3_alert_certificate_expired.example.com/api",
+		);
+
+		await expect(get(deployment.origin, "/api")).rejects.toBeInstanceOf(
+			CrossOriginRedirectError,
+		);
+	});
+
 	it("sends no auth headers to another origin", async () => {
 		const deployment = await startRecordingServer();
 		const other = await startRecordingServer();
