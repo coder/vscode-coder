@@ -27,16 +27,18 @@ const PREVIOUSLY_FAILED =
 
 function setup() {
 	const mementoManager = new MementoManager(new InMemoryMemento());
+	const getBuildInfo = vi.fn().mockResolvedValue({});
 	/** A prompt in a newly activated window. */
 	const activate = () =>
 		new ConnectionFailurePrompt({
 			safeHostname: HOSTNAME,
 			remoteAuthority: AUTHORITY,
 			workspaceName: "alice/dev",
+			client: { getBuildInfo },
 			mementoManager,
 			logger: createMockLogger(),
 		});
-	return { mementoManager, activate };
+	return { mementoManager, getBuildInfo, activate };
 }
 
 function prompts(): unknown[][] {
@@ -107,6 +109,17 @@ describe("ConnectionFailurePrompt", () => {
 			]);
 		},
 	);
+
+	it("waits for the next connection when the deployment is unreachable", async () => {
+		const { getBuildInfo, activate } = setup();
+		getBuildInfo.mockRejectedValueOnce(new Error("getaddrinfo ENOTFOUND"));
+
+		await activate().offerForFailure();
+		expect(prompts()).toEqual([]);
+		await activate().offerForPreviousFailure();
+
+		expect(prompts()).toEqual([[PREVIOUSLY_FAILED, CREATE_BUNDLE]]);
+	});
 
 	it("offers a previous failure only after VS Code connects", async () => {
 		let connect = (): void => undefined;

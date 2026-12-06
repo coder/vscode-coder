@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 
 import { vscodeProposed } from "../vscode/proposed";
 
+import type { CoderApi } from "../api/coderApi";
 import type { Logger } from "../logging/logger";
 import type { MementoManager } from "../storage/mementoManager";
 
@@ -9,6 +10,7 @@ export interface ConnectionFailurePromptOptions {
 	readonly safeHostname: string;
 	readonly remoteAuthority: string;
 	readonly workspaceName: string;
+	readonly client: Pick<CoderApi, "getBuildInfo">;
 	readonly mementoManager: MementoManager;
 	readonly logger: Logger;
 }
@@ -47,14 +49,32 @@ export class ConnectionFailurePrompt {
 		);
 	}
 
-	/** Stores the failure, then offers a support bundle. Never throws. */
+	/**
+	 * Stores the failure, then offers a support bundle if the deployment is
+	 * reachable, since the bundle needs it. Never throws.
+	 */
 	public async offerForFailure(): Promise<void> {
-		const { mementoManager, safeHostname, remoteAuthority, workspaceName } =
-			this.options;
+		const {
+			client,
+			mementoManager,
+			safeHostname,
+			remoteAuthority,
+			workspaceName,
+			logger,
+		} = this.options;
 		try {
 			await mementoManager.setConnectionFailure(safeHostname, remoteAuthority);
 		} catch (error) {
-			this.options.logger.warn("Could not store the connection failure", error);
+			logger.warn("Could not store the connection failure", error);
+		}
+		try {
+			await client.getBuildInfo();
+		} catch (error) {
+			logger.info(
+				"Deployment is unreachable; offering a support bundle on the next connection",
+				error,
+			);
+			return;
 		}
 		this.showPrompt(
 			`The connection to ${workspaceName} failed. Create a support bundle to capture diagnostics?`,

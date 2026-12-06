@@ -484,6 +484,7 @@ export class Remote {
 				safeHostname: parts.safeHostname,
 				remoteAuthority: args.remoteAuthority,
 				workspaceName,
+				client: workspaceClient,
 				mementoManager: this.serviceContainer.getMementoManager(),
 				logger: this.logger,
 			});
