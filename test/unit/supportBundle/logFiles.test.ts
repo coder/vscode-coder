@@ -216,6 +216,39 @@ describe("collectSupportLogFiles", () => {
 		});
 	});
 
+	it("collects window logs only for windows with Coder extension logs", async () => {
+		const sessionDir = path.join(tmpDir, "logs", "20240101T000000");
+		const currentExtDir = path.join(
+			sessionDir,
+			"window1",
+			"exthost",
+			"coder.coder-remote",
+		);
+		await fs.mkdir(currentExtDir, { recursive: true });
+		await fs.mkdir(path.join(sessionDir, "window2"));
+		await fs.writeFile(path.join(currentExtDir, "Coder.log"), "coder");
+		await fs.writeFile(path.join(sessionDir, "window1", "renderer.log"), "w1");
+		await fs.writeFile(
+			path.join(sessionDir, "window1", "renderer.1.log"),
+			"w1 rotated",
+		);
+		await fs.writeFile(path.join(sessionDir, "window1", "views.log"), "views");
+		await fs.writeFile(path.join(sessionDir, "window2", "renderer.log"), "w2");
+
+		const files = await collectTextFiles({ extensionLogDir: currentExtDir });
+
+		expect(
+			Object.fromEntries(
+				Object.entries(files).filter(([name]) =>
+					name.startsWith("vscode-logs/window/"),
+				),
+			),
+		).toEqual({
+			"vscode-logs/window/20240101T000000/window1/renderer.log": "w1",
+			"vscode-logs/window/20240101T000000/window1/renderer.1.log": "w1 rotated",
+		});
+	});
+
 	it("collects Remote-SSH logs only for windows with Coder extension logs", async () => {
 		const logsRoot = path.join(tmpDir, "logs");
 		const currentExtDir = path.join(
@@ -469,6 +502,29 @@ describe("resolveLogContext", () => {
 		});
 	});
 
+	it("resolves a Cursor Glass workspace log layout", () => {
+		const extensionLogDir = path.join(
+			tmpDir,
+			"20240101T000000",
+			"window1_wb2",
+			"exthost",
+			"coder.coder-remote",
+		);
+
+		expect(resolveLogContext(extensionLogDir)).toEqual({
+			currentWindowPath: path.join(tmpDir, "20240101T000000", "window1_wb2"),
+			logsRoot: tmpDir,
+		});
+	});
+
+	it("ignores window directories with an unknown suffix", () => {
+		expect(
+			resolveLogContext(
+				path.join(tmpDir, "window1_foo", "exthost", "coder.coder-remote"),
+			),
+		).toBeUndefined();
+	});
+
 	it("ignores paths outside the Coder extension log layout", () => {
 		expect(
 			resolveLogContext(path.join(tmpDir, "window1", "other")),
@@ -515,12 +571,22 @@ describe("collectWindowLogDirs", () => {
 			recursive: true,
 		});
 		await fs.mkdir(path.join(tmpDir, "window3"), { recursive: true });
+		await fs.mkdir(path.join(tmpDir, "20240101T000000", "window1_wb0"), {
+			recursive: true,
+		});
+		await fs.mkdir(path.join(tmpDir, "20240101T000000", "window1_x"), {
+			recursive: true,
+		});
 		await fs.writeFile(path.join(tmpDir, "not-a-window.log"), "ignore");
 
 		await expect(collectWindowLogDirs(tmpDir, logger)).resolves.toEqual([
 			{
 				relativePath: "20240101T000000/window1",
 				windowPath: path.join(tmpDir, "20240101T000000", "window1"),
+			},
+			{
+				relativePath: "20240101T000000/window1_wb0",
+				windowPath: path.join(tmpDir, "20240101T000000", "window1_wb0"),
 			},
 			{
 				relativePath: "20240102T000000/window2",

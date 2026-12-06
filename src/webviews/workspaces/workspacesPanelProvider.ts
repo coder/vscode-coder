@@ -232,7 +232,8 @@ export class WorkspacesPanelProvider
 			case "speedTest":
 				return this.commands.speedTest({ workspace, agent });
 			case "supportBundle":
-				return this.commands.supportBundle({ workspace, agent });
+				await this.commands.supportBundle({ workspace, agent });
+				return;
 		}
 	}
 

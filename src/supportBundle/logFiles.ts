@@ -81,10 +81,7 @@ export function resolveLogContext(
 	const sessionDir = path.dirname(windowDir);
 
 	// Match the layout, not the id: forks rebrand it.
-	if (
-		path.basename(exthostDir) !== "exthost" ||
-		!/^window\d+$/i.test(windowName)
-	) {
+	if (path.basename(exthostDir) !== "exthost" || !isWindowDirName(windowName)) {
 		return undefined;
 	}
 
@@ -107,12 +104,12 @@ export async function collectWindowLogDirs(
 		(await readDirents(logsRoot, logger)).map(async (entry) => {
 			if (!entry.isDirectory()) return;
 			const entryPath = path.join(logsRoot, entry.name);
-			if (/^window\d+$/i.test(entry.name)) {
+			if (isWindowDirName(entry.name)) {
 				windows.push({ relativePath: entry.name, windowPath: entryPath });
 				return;
 			}
 			for (const sub of await readDirents(entryPath, logger)) {
-				if (sub.isDirectory() && /^window\d+$/i.test(sub.name)) {
+				if (sub.isDirectory() && isWindowDirName(sub.name)) {
 					windows.push({
 						relativePath: `${entry.name}/${sub.name}`,
 						windowPath: path.join(entryPath, sub.name),
@@ -227,6 +224,19 @@ async function collectVsCodeWindowLogs(
 				extLogs,
 			),
 		);
+		// The window log holds VS Code's own remote connection and reconnect lines.
+		addFiles(
+			files,
+			prefixFiles(
+				`vscode-logs/window/${normalizeZipPath(window.relativePath)}`,
+				await collectDirFiles(
+					window.windowPath,
+					logger,
+					isWindowLogFile,
+					false,
+				),
+			),
+		);
 
 		const isCurrent = window.windowPath === context.currentWindowPath;
 		for (const sshLog of await collectMatchingFiles(
@@ -254,6 +264,20 @@ async function collectVsCodeWindowLogs(
 	}
 	return files;
 }
+
+/**
+ * `window<N>`, or Cursor Glass's per-workspace `window<N>_wb<K>`:
+ * https://github.com/microsoft/vscode/blob/e54c42b3917fa85e6f8e7c1eef3853f4db66cef6/src/vs/workbench/services/environment/electron-browser/environmentService.ts#L113-L116
+ */
+const isWindowDirName = (name: string): boolean =>
+	/^window\d+(_wb\d+)?$/i.test(name);
+
+/**
+ * `renderer.log`, plus spdlog's rotated `renderer.N.log`:
+ * https://github.com/gabime/spdlog/blob/71ab85cdcde1de4c4ab824305ec8cbde8f30c483/include/spdlog/sinks/rotating_file_sink-inl.h#L52-L53
+ */
+const isWindowLogFile = (name: string): boolean =>
+	/^renderer(\.\d+)?\.log$/.test(name);
 
 // Coder CLI logs: `coder-ssh-*.log` or bare `<pid>.log`.
 const isProxyLogFile = (name: string): boolean =>

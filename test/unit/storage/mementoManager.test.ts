@@ -135,8 +135,9 @@ describe("MementoManager", () => {
 	});
 
 	describe("deployment data", () => {
-		it("clears access timestamp and stored key sets together", async () => {
+		it("clears access timestamp, stored key sets and connection failure together", async () => {
 			await mementoManager.updateDeploymentAccess("example.com");
+			await mementoManager.setConnectionFailure("example.com", "authority");
 			await mementoManager.addSurfacedBanners("example.com", ["one"]);
 			await mementoManager.addDismissedSshOptions("example.com", ["user"]);
 			expect(mementoManager.getDeploymentAccess("example.com")).toBeDefined();
@@ -146,6 +147,9 @@ describe("MementoManager", () => {
 			expect(mementoManager.getDeploymentAccess("example.com")).toBeUndefined();
 			expect(mementoManager.getSurfacedBanners("example.com")).toEqual([]);
 			expect(mementoManager.getDismissedSshOptions("example.com")).toEqual([]);
+			expect(
+				mementoManager.getConnectionFailure("example.com"),
+			).toBeUndefined();
 		});
 	});
 

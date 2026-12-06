@@ -14,7 +14,7 @@ new ones live in `CONVENTIONS.md`.
 | [Commands](#commands)                           | `command.invoked`, `command.diagnostic.completed`                                                                                                                                                                                                                      |
 | [Deployment](#deployment)                       | `deployment.suspended`, `deployment.recovered`, `deployment.cross_window.detected`, `deployment.auth_config.recovery_failed`                                                                                                                                           |
 | [Remote setup](#remote-setup)                   | `remote.setup`                                                                                                                                                                                                                                                         |
-| [SSH](#ssh)                                     | `ssh.process.discovered`, `ssh.process.lost`, `ssh.process.recovered`, `ssh.process.replaced`, `ssh.process.disposed`, `ssh.network.sampled`                                                                                                                           |
+| [SSH](#ssh)                                     | `ssh.process.discovered`, `ssh.process.lost`, `ssh.process.recovered`, `ssh.process.replaced`, `ssh.process.disposed`, `ssh.connection.failed`, `ssh.network.sampled`                                                                                                  |
 | [HTTP](#http)                                   | `http.requests`                                                                                                                                                                                                                                                        |
 | [WebSocket connections](#websocket-connections) | `connection.state_transitioned`, `connection.opened`, `connection.dropped`, `connection.reconnect_resolved`, `connection.unreachable`                                                                                                                                  |
 | [Workspace](#workspace)                         | `workspace.{start,stop,restart,update,delete}.triggered`, `workspace.start.prompted`, `workspace.update.prompted`, `workspace.open`, `workspace.picker.prompted`, `workspace.dev_container.open`, `workspace.state_transitioned`, `workspace.agent.state_transitioned` |
@@ -357,6 +357,15 @@ Emitted by `SshTelemetry`.
 | `attempts` (measurement) | discovery attempts                        |
 
 ### Logs
+
+#### `ssh.connection.failed`
+
+VS Code gave up on the remote connection, read from the window log. The
+extension then offers a support bundle.
+
+| Attribute | Values                                                                                      |
+| --------- | ------------------------------------------------------------------------------------------- |
+| `kind`    | `initial_connection_failed`, `management_connection_lost`, `extension_host_connection_lost` |
 
 #### `ssh.process.lost`
 
