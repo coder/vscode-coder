@@ -62,9 +62,7 @@ describe("ConnectionFailurePrompt", () => {
 		vi.mocked(vscode.window.showErrorMessage).mockResolvedValue(
 			CREATE_BUNDLE as never,
 		);
-		vi.mocked(vscode.commands.executeCommand).mockResolvedValue(
-			vscode.Uri.file("/home/alice/coder-support.zip"),
-		);
+		vi.mocked(vscode.commands.executeCommand).mockResolvedValue("deployment");
 		const { activate } = setup();
 
 		await activate().offerForFailure();
@@ -80,6 +78,7 @@ describe("ConnectionFailurePrompt", () => {
 	interface UnsavedBundle {
 		name: string;
 		answer: () => Promise<unknown>;
+		bundleResult?: unknown;
 	}
 	it.each<UnsavedBundle>([
 		{
@@ -90,13 +89,18 @@ describe("ConnectionFailurePrompt", () => {
 			name: "creating the bundle fails",
 			answer: () => Promise.resolve(CREATE_BUNDLE),
 		},
+		{
+			name: "only a local-only bundle was saved",
+			answer: () => Promise.resolve(CREATE_BUNDLE),
+			bundleResult: "local_only",
+		},
 	])(
 		"offers the bundle on the next connection when $name",
-		async ({ answer }) => {
+		async ({ answer, bundleResult }) => {
 			vi.mocked(vscode.window.showErrorMessage).mockReturnValueOnce(
 				answer() as never,
 			);
-			vi.mocked(vscode.commands.executeCommand).mockResolvedValue(undefined);
+			vi.mocked(vscode.commands.executeCommand).mockResolvedValue(bundleResult);
 			const { activate } = setup();
 			await activate().offerForFailure();
 			await flushPromises();

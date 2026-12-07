@@ -6,6 +6,10 @@ import {
 
 import { recordAborted, recordError } from "./outcomes";
 
+import type {
+	LocalOnlyReason,
+	SupportBundleKind,
+} from "../supportBundle/command";
 import type { ExportResult } from "../telemetry/export/pipeline";
 import type { ExportFormat } from "../telemetry/export/writers/types";
 import type { TelemetryReporter } from "../telemetry/reporter";
@@ -37,6 +41,8 @@ export interface DiagnosticTrace {
 	succeedSpeedtest(result: SpeedtestResult): void;
 	succeedExport(format: ExportFormat, result: ExportResult): void;
 	succeedNetcheck(report: NetcheckReport): void;
+	succeedSupportBundle(kind: "deployment"): void;
+	succeedSupportBundle(kind: "local_only", reason: LocalOnlyReason): void;
 }
 
 /** Emits `command.diagnostic.completed` around each diagnostic command. */
@@ -96,5 +102,15 @@ class SpanDiagnosticTrace implements DiagnosticTrace {
 			"warning.count",
 			report.derp.warnings.length + report.interfaces.warnings.length,
 		);
+	}
+
+	public succeedSupportBundle(
+		kind: SupportBundleKind,
+		reason?: LocalOnlyReason,
+	): void {
+		this.span.setProperty("outcome", kind);
+		if (reason) {
+			this.span.setProperty("local_only_reason", reason);
+		}
 	}
 }

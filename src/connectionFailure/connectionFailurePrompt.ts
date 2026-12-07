@@ -5,6 +5,7 @@ import { vscodeProposed } from "../vscode/proposed";
 import type { CoderApi } from "../api/coderApi";
 import type { Logger } from "../logging/logger";
 import type { MementoManager } from "../storage/mementoManager";
+import type { SupportBundleKind } from "../supportBundle/command";
 
 export interface ConnectionFailurePromptOptions {
 	readonly safeHostname: string;
@@ -98,15 +99,15 @@ export class ConnectionFailurePrompt {
 			);
 	}
 
-	/** Keeps the failure stored if the user chose a bundle but none was saved. */
+	/** Keeps the failure stored unless a deployment bundle was saved or the offer was dismissed. */
 	private async handleChoice(choice: string | undefined): Promise<void> {
 		const { mementoManager, safeHostname, logger } = this.options;
 		try {
 			if (choice === "Create Support Bundle") {
-				const bundle = await vscodeProposed.commands.executeCommand<
-					vscode.Uri | undefined
+				const kind = await vscodeProposed.commands.executeCommand<
+					SupportBundleKind | undefined
 				>("coder.supportBundle");
-				if (!bundle) {
+				if (kind !== "deployment") {
 					return;
 				}
 			}
