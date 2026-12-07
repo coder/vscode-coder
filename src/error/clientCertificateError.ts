@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 
 import { CertificateError } from "./certificateError";
+import { CrossOriginRedirectError } from "./crossOriginRedirectError";
 import { toError } from "./normalize";
 
 /**
@@ -50,12 +51,18 @@ function isClientCertAlert(code: number): code is CLIENT_CERT_ALERT {
 }
 
 /**
- * Patterns to match SSL alert types in error messages (case-insensitive).
+ * Alert names as OpenSSL and BoringSSL render them, such as
+ * `SSLV3_ALERT_CERTIFICATE_EXPIRED` or `tlsv1 alert unknown ca`.
  */
-const ALERT_PATTERNS: ReadonlyArray<[string, CLIENT_CERT_ALERT]> =
+const ALERT_PATTERNS: ReadonlyArray<[RegExp, CLIENT_CERT_ALERT]> =
 	Object.entries(CLIENT_CERT_ALERT)
 		.filter(isNumericEnumEntry)
-		.map(([name, code]) => [name.toLowerCase(), code]);
+		.map(([name, code]) => [
+			new RegExp(
+				`(?:sslv3|tlsv1|ssl)[ _]alert[ _]${name.toLowerCase().replaceAll("_", "[ _]")}`,
+			),
+			code,
+		]);
 
 /**
  * Alert codes that may be recoverable by refreshing the certificate.
@@ -134,14 +141,18 @@ export class ClientCertificateError extends CertificateError {
 	 * Returns undefined if the error is not a recognized client certificate error.
 	 */
 	private static detectAlertCode(err: unknown): CLIENT_CERT_ALERT | undefined {
+		// A refused redirect's message holds a deployment-chosen hostname, which
+		// can spell an alert name.
+		if (CrossOriginRedirectError.find(err)) {
+			return undefined;
+		}
 		const message = this.extractErrorMessage(err).toLowerCase();
 		if (!message) {
 			return undefined;
 		}
 
-		// Check for alert patterns (case-insensitive via lowercase)
 		for (const [pattern, alertCode] of ALERT_PATTERNS) {
-			if (message.includes(pattern)) {
+			if (pattern.test(message)) {
 				return alertCode;
 			}
 		}

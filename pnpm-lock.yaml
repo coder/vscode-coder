@@ -287,6 +287,9 @@ importers:
       find-process:
         specifier: ^2.1.1
         version: 2.1.1
+      follow-redirects:
+        specifier: ^1.16.3
+        version: 1.16.3(debug@4.4.3)
       jsonc-parser:
         specifier: ^3.3.1
         version: 3.3.1
@@ -357,6 +360,9 @@ importers:
       '@tsconfig/node22':
         specifier: ^22.0.7
         version: 22.0.7
+      '@types/follow-redirects':
+        specifier: ^1.14.4
+        version: 1.14.4
       '@types/mocha':
         specifier: ^10.0.10
         version: 10.0.10
@@ -2408,6 +2414,9 @@ packages:
 
   '@types/estree@1.0.11':
     resolution: {integrity: sha512-YBdNe5JcjYR0sPhJW1QIeRCmI11YhYvaRuGCs9+WCeTTb+Yhb2BE2XMe5/wAqF10FK5g3+q1PDhQABfT7aX0gg==}
+
+  '@types/follow-redirects@1.14.4':
+    resolution: {integrity: sha512-GWXfsD0Jc1RWiFmMuMFCpXMzi9L7oPDVwxUnZdg89kDNnqsRfUKXEtUYtA98A6lig1WXH/CYY/fvPW9HuN5fTA==}
 
   '@types/gensync@1.0.5':
     resolution: {integrity: sha512-MbsRCT7mTikHwKZ0X+LVUTLRrZZRLipTuXEO9qOYO+zmjMVk81axyClMROf6uoPD9MRVu46bx8zoR0Ad9q3NAg==}
@@ -6589,6 +6598,10 @@ snapshots:
   '@types/esrecurse@4.3.1': {}
 
   '@types/estree@1.0.11': {}
+
+  '@types/follow-redirects@1.14.4':
+    dependencies:
+      '@types/node': 22.20.7
 
   '@types/gensync@1.0.5': {}
 

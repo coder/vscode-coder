@@ -17,6 +17,14 @@
 ### Fixed
 
 - Support bundles include logs from Cursor Glass workspaces.
+- Connections to the Coder deployment prefer the post-quantum hybrid key
+  exchange `X25519MLKEM768` when VS Code and the deployment support it, and fall
+  back to classical key exchange otherwise.
+
+### Fixed
+
+- When the deployment redirects to another URL, the extension reports the
+  redirect instead of mistaking it for a TLS client certificate error.
 
 ## [v1.18.4](https://github.com/coder/vscode-coder/releases/tag/v1.18.4) 2026-12-03
 
