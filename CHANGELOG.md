@@ -14,15 +14,18 @@
 - When VS Code gives up on the remote connection, the extension offers to
   create a support bundle, and offers it again after a reload for up to a day.
 
+### Changed
+
+- Restarting an up-to-date workspace from the Workspaces panel on Coder 2.36
+  and later queues the stop and start in one build, so another operation cannot
+  claim the workspace in between.
+
 ### Fixed
 
 - Support bundles include logs from Cursor Glass workspaces.
 - Connections to the Coder deployment prefer the post-quantum hybrid key
   exchange `X25519MLKEM768` when VS Code and the deployment support it, and fall
   back to classical key exchange otherwise.
-
-### Fixed
-
 - When the deployment redirects to another URL, the extension reports the
   redirect instead of mistaking it for a TLS client certificate error.
 

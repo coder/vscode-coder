@@ -663,42 +663,93 @@ describe("panel builds", () => {
 	});
 
 	describe("restartWorkspace", () => {
-		const versions = {
-			workspace: {
-				template_active_version_id: "v-new",
-				latest_build: { template_version_id: "v-original" },
+		interface RestartCase {
+			name: string;
+			outdated: boolean;
+			onSuccessBuild: boolean;
+			posted: CreateWorkspaceBuildRequest[];
+		}
+
+		it.each<RestartCase>([
+			{
+				name: "uses one on_success build on 2.36+ when up to date",
+				outdated: false,
+				onSuccessBuild: true,
+				posted: [
+					{
+						transition: "stop",
+						on_success: { transition: "start" },
+						...REASON,
+					},
+				],
 			},
-		};
+			{
+				name: "stops then starts on the original version before 2.36",
+				outdated: false,
+				onSuccessBuild: false,
+				posted: [
+					{ transition: "stop", ...REASON },
+					{ transition: "start", template_version_id: "v-original", ...REASON },
+				],
+			},
+			{
+				name: "stops then starts on the original version on 2.36+ when outdated",
+				outdated: true,
+				onSuccessBuild: true,
+				posted: [
+					{ transition: "stop", ...REASON },
+					{ transition: "start", template_version_id: "v-original", ...REASON },
+				],
+			},
+		])("$name", async ({ outdated, onSuccessBuild, posted }) => {
+			const h = setup({
+				workspace: {
+					outdated,
+					template_active_version_id: "v-new",
+					latest_build: { template_version_id: "v-original" },
+				},
+				serverFeatures: { onSuccessBuild },
+			});
+			const queued = { ...h.workspace.latest_build, id: "server-start" };
+			if (posted.length === 1) {
+				h.client.getWorkspace.mockResolvedValueOnce({
+					...h.workspace,
+					latest_build: queued,
+				});
+			}
 
-		it("waits for its stop, then starts on the original version", async () => {
-			const h = setup(versions);
+			const result = await restartWorkspace(
+				h.ctx,
+				h.workspace,
+				h.serverFeatures,
+			);
 
-			await restartWorkspace(h.ctx, h.workspace);
-
+			expect(h.posted()).toEqual(posted);
 			expect(h.client.waitForBuild).toHaveBeenCalledTimes(2);
-			expect(h.posted()).toEqual([
-				{ transition: "stop", ...REASON },
-				{ transition: "start", template_version_id: "v-original", ...REASON },
-			]);
+			if (posted.length === 1) {
+				expect(result).toBe(queued);
+			}
 		});
 
 		it("does not start over a build that superseded its stop", async () => {
-			const h = setup(versions);
+			const h = setup();
 			h.client.getWorkspace.mockResolvedValue(
 				createWorkspace({ latest_build: { id: "another-build" } }),
 			);
 
-			await expect(restartWorkspace(h.ctx, h.workspace)).rejects.toThrow(
-				"changed after stopping",
-			);
+			await expect(
+				restartWorkspace(h.ctx, h.workspace, h.serverFeatures),
+			).rejects.toThrow("changed after stopping");
 			expect(h.client.postWorkspaceBuild).toHaveBeenCalledOnce();
 		});
 
 		it("does not start once aborted", async () => {
-			const h = setup(versions);
+			const h = setup();
 			h.abortAfterWait();
 
-			await expect(restartWorkspace(h.ctx, h.workspace)).rejects.toMatchObject({
+			await expect(
+				restartWorkspace(h.ctx, h.workspace, h.serverFeatures),
+			).rejects.toMatchObject({
 				name: "AbortError",
 			});
 			expect(h.client.postWorkspaceBuild).toHaveBeenCalledOnce();
