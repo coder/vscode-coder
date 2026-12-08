@@ -128,10 +128,9 @@ describe("WorkspaceActionRunner", () => {
 				expect(updateWorkspaceViaApi).toHaveBeenCalledWith(
 					expect.objectContaining({ signal: expect.any(AbortSignal) }),
 					latest,
-					expect.objectContaining({ onSuccessBuild: false }),
+					expect.objectContaining({ onSuccessBuild: true }),
 					[{ name: "region", value: "eu" }],
 				);
-				expect(h.client.getBuildInfo).not.toHaveBeenCalled();
 			}
 			if (action === "restart") {
 				expect(restartWorkspace).toHaveBeenCalledWith(
