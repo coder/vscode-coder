@@ -10,6 +10,7 @@ const MAX_URLS = 10;
 const DEPLOYMENT_ACCESS_PREFIX = "coder.access.";
 const SURFACED_BANNERS_PREFIX = "coder.surfacedBanners.";
 const DISMISSED_SSH_OPTIONS_PREFIX = "coder.dismissedSshOptions.";
+const FORWARD_AGENT_CONSENT_PREFIX = "coder.forwardAgentConsent.";
 const CONNECTION_FAILURE_PREFIX = "coder.connectionFailure.";
 
 const KeysSchema = z.array(z.string());
@@ -133,6 +134,24 @@ export class MementoManager {
 		return this.addKeys(DISMISSED_SSH_OPTIONS_PREFIX + safeHostname, options);
 	}
 
+	/** Whether the user let this deployment enable SSH agent forwarding. */
+	public getForwardAgentConsent(safeHostname: string): boolean | undefined {
+		const value = this.memento.get<unknown>(
+			FORWARD_AGENT_CONSENT_PREFIX + safeHostname,
+		);
+		return typeof value === "boolean" ? value : undefined;
+	}
+
+	public async setForwardAgentConsent(
+		safeHostname: string,
+		allowed: boolean,
+	): Promise<void> {
+		await this.memento.update(
+			FORWARD_AGENT_CONSENT_PREFIX + safeHostname,
+			allowed,
+		);
+	}
+
 	/** Clear all per-deployment state (access timestamp, stored key sets, connection failure). */
 	public async clearDeploymentData(safeHostname: string): Promise<void> {
 		await Promise.all(
@@ -140,6 +159,7 @@ export class MementoManager {
 				DEPLOYMENT_ACCESS_PREFIX,
 				SURFACED_BANNERS_PREFIX,
 				DISMISSED_SSH_OPTIONS_PREFIX,
+				FORWARD_AGENT_CONSENT_PREFIX,
 				CONNECTION_FAILURE_PREFIX,
 			].map((prefix) => this.memento.update(prefix + safeHostname, undefined)),
 		);

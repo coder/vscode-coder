@@ -13,9 +13,16 @@
   remote connection and reconnect attempts.
 - When VS Code gives up on the remote connection, the extension offers to
   create a support bundle, and offers it again after a reload for up to a day.
+- Deployments can set `ForwardAgent` to `yes` or `no`, and `SetEnv` to plain
+  `NAME=value` pairs, in their SSH config options. The extension asks once per
+  deployment before applying `ForwardAgent yes`, unless you set `ForwardAgent`
+  in `coder.sshConfig`.
 
 ### Changed
 
+- Connecting fails when the deployment's SSH config options include one that
+  can run commands or override Coder's managed settings, such as
+  `ProxyCommand`, `Match` or `Include`, the same as `coder config-ssh`.
 - Restarting an up-to-date workspace from the Workspaces panel on Coder 2.36
   and later queues the stop and start in one build, so another operation cannot
   claim the workspace in between.

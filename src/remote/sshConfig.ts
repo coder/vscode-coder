@@ -226,10 +226,52 @@ const ALLOWED_DEPLOYMENT_KEYS: ReadonlySet<Lowercase<string>> = new Set([
 	"visualhostkey",
 ]);
 
+/** SSH options a deployment may set only to accepted values. */
+const CHECKED_DEPLOYMENT_KEYS: ReadonlyMap<
+	Lowercase<string>,
+	(value: string) => boolean
+> = new Map([
+	["forwardagent", (value: string) => /^(yes|no)$/i.test(value)],
+	["setenv", isPlainSetEnv],
+]);
+
+/**
+ * Whether every SetEnv pair is written as given: ssh treats quotes, backslashes
+ * and "#" as quoting, escapes and comments, and OpenSSH 10.0+ expands "$" and
+ * "%" locally. Matches coder/coder. TODO: support quoted values.
+ */
+function isPlainSetEnv(value: string): boolean {
+	return value
+		.split(" ")
+		.every((pair) => pair.indexOf("=") > 0 && !/["'\\#$%\p{Cc}]/u.test(pair));
+}
+
+/**
+ * SSH options that fail the connection when a deployment sets them: they can
+ * run code, load libraries, or override Coder's managed settings. Matches
+ * coder/coder, where they also stop `coder server` from starting.
+ */
+const REJECTED_DEPLOYMENT_KEYS: ReadonlySet<Lowercase<string>> = new Set([
+	"host",
+	"match",
+	"include",
+	"proxycommand",
+	"localcommand",
+	"permitlocalcommand",
+	"remotecommand",
+	"knownhostscommand",
+	"pkcs11provider",
+	"securitykeyprovider",
+	"smartcarddevice",
+	"xauthlocation",
+	"proxyjump",
+]);
+
 /**
  * Validate SSH options sent by the Coder deployment, removing the ones outside
- * the allow list or repeated in another case.
- * @throws {Error} when an option is malformed.
+ * the allow list, checked options with other values, and options repeated in
+ * another case.
+ * @throws {Error} when an option is malformed or rejected.
  */
 export function validateDeploymentSshOptions(
 	options: Record<string, unknown>,
@@ -239,11 +281,21 @@ export function validateDeploymentSshOptions(
 } {
 	validateSshConfigOptions(options);
 	const lowerKeys = Object.keys(options).map(lowercase);
-	const ignored = Object.keys(options).filter((_key, i) => {
+	const rejected = Object.keys(options).find((_key, i) =>
+		REJECTED_DEPLOYMENT_KEYS.has(lowerKeys[i]),
+	);
+	if (rejected !== undefined) {
+		throw new Error(
+			`SSH config option ${JSON.stringify(rejected)} from the deployment is not allowed: it can execute code, load shared libraries, or override Coder's managed SSH settings`,
+		);
+	}
+	const ignored = Object.keys(options).filter((key, i) => {
 		const lower = lowerKeys[i];
 		return (
-			!ALLOWED_DEPLOYMENT_KEYS.has(lower) ||
-			lowerKeys.indexOf(lower) !== lowerKeys.lastIndexOf(lower)
+			!(
+				ALLOWED_DEPLOYMENT_KEYS.has(lower) ||
+				CHECKED_DEPLOYMENT_KEYS.get(lower)?.(options[key])
+			) || lowerKeys.indexOf(lower) !== lowerKeys.lastIndexOf(lower)
 		);
 	});
 	return {
