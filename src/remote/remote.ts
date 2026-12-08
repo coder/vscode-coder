@@ -962,6 +962,21 @@ export class Remote {
 				this.logger.warn("Ignoring deployment SSH options", ignored);
 				this.warnIgnoredSshOptions(safeHostname, ignored);
 			}
+			const forwardAgent = Object.keys(options).find(
+				(key) => lowercase(key) === "forwardagent",
+			);
+			const userSetsForwardAgent = Object.keys({
+				...userConfig,
+				...configSshOptions,
+			}).some((key) => lowercase(key) === "forwardagent");
+			if (
+				forwardAgent &&
+				lowercase(options[forwardAgent]) === "yes" &&
+				!userSetsForwardAgent &&
+				!(await this.allowDeploymentForwardAgent(safeHostname))
+			) {
+				delete options[forwardAgent];
+			}
 		} catch (error) {
 			if (!isAxiosError(error)) {
 				throw error;
@@ -1079,6 +1094,34 @@ export class Remote {
 				`Remote-SSH's ssh did not read the Coder SSH config in ${includeDir}, so it cannot reach Coder workspaces. It read ${read}. Check which ssh Remote-SSH uses and its home directory.`,
 			),
 		);
+	}
+
+	/** Asks once per deployment before applying its `ForwardAgent yes`. */
+	private async allowDeploymentForwardAgent(
+		safeHostname: string,
+	): Promise<boolean> {
+		const memento = this.serviceContainer.getMementoManager();
+		const saved = memento.getForwardAgentConsent(safeHostname);
+		if (saved !== undefined) {
+			return saved;
+		}
+		const allow = "Allow";
+		const deny = "Don't Allow";
+		const choice = await vscode.window.showWarningMessage(
+			"The Coder deployment asks to forward your SSH agent to workspaces",
+			{
+				modal: true,
+				detail:
+					'Workspaces can use your SSH keys while you are connected. To change this later, set ForwardAgent in the "coder.sshConfig" setting.',
+			},
+			allow,
+			deny,
+		);
+		if (choice === undefined) {
+			return false;
+		}
+		await memento.setForwardAgentConsent(safeHostname, choice === allow);
+		return choice === allow;
 	}
 
 	/** Stays hidden while every ignored option was already dismissed. */

@@ -649,7 +649,7 @@ describe("Remote", () => {
 			const context = createRemote();
 			context.userInteraction.setResponse(/^Ignored SSH/, "Don't Show Again");
 			const config = await writeConfig(
-				{ SetEnv: "CODER_SSH_SESSION_TYPE=spoofed", SendEnv: "SECRET" },
+				{ SetEnv: "CODER_SSH_SESSION_TYPE=$SPOOFED", SendEnv: "SECRET" },
 				context,
 			);
 			expect(config.setenv).toBeUndefined();
@@ -665,6 +665,28 @@ describe("Remote", () => {
 				expect.stringContaining(": SetEnv, SendEnv."),
 				expect.stringContaining(": SendEnv, User."),
 			]);
+		});
+
+		it.each(["Allow", "Don't Allow"])(
+			"remembers %s for deployment ForwardAgent yes",
+			async (answer) => {
+				const context = createRemote();
+				context.userInteraction.setResponse(/forward your SSH agent/, answer);
+				const expected = answer === "Allow" ? "yes" : undefined;
+				for (let i = 0; i < 2; i++) {
+					const config = await writeConfig({ ForwardAgent: "yes" }, context);
+					expect(config.forwardagent).toBe(expected);
+				}
+				expect(context.userInteraction.getMessageCalls()).toHaveLength(1);
+			},
+		);
+
+		it("does not ask when the user sets ForwardAgent", async () => {
+			const context = createRemote();
+			context.config.set("coder.sshConfig", ["ForwardAgent no"]);
+			const config = await writeConfig({ ForwardAgent: "yes" }, context);
+			expect(config.forwardagent).toBe("no");
+			expect(context.userInteraction.getMessageCalls()).toHaveLength(0);
 		});
 
 		describe("Git for Windows ssh config", () => {

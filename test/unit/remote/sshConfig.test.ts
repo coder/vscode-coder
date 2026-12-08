@@ -833,18 +833,16 @@ describe("validateDeploymentSshOptions", () => {
 			CONNECTTIMEOUT: "30",
 			serveraliveinterval: "5",
 			ControlMaster: "auto",
+			ForwardAgent: "yes",
+			SetEnv: "A=1",
 		};
 		const ignored = {
-			ProxyCommand: "other",
 			ControlPath: "~/.ssh/other",
-			localcommand: "echo hi",
 			HostName: "other.example.com",
 			HostKeyAlias: "other",
 			USERKNOWNHOSTSFILE: "~/.ssh/known_hosts",
 			LocalForward: "8080 localhost:80",
 			StreamLocalBindUnlink: "yes",
-			ForwardAgent: "yes",
-			SetEnv: "A=1",
 			SomeFutureDirective: "value",
 		};
 		expect(validateDeploymentSshOptions({ ...allowed, ...ignored })).toEqual({
@@ -856,24 +854,13 @@ describe("validateDeploymentSshOptions", () => {
 	it("never lets a deployment set host, proxy, file or forwarding options", () => {
 		const keys = [
 			// Written by Coder
-			"ProxyCommand",
 			"StrictHostKeyChecking",
 			"UserKnownHostsFile",
-			"PermitLocalCommand",
 			// Host name and key
 			"HostName",
 			"CanonicalizeHostname",
 			"CanonicalDomains",
 			"HostKeyAlias",
-			"ProxyJump",
-			// Commands
-			"LocalCommand",
-			"RemoteCommand",
-			"KnownHostsCommand",
-			// Config structure
-			"Host",
-			"Match",
-			"Include",
 			// Forwarding and environment
 			"LocalForward",
 			"RemoteForward",
@@ -892,16 +879,62 @@ describe("validateDeploymentSshOptions", () => {
 			"GlobalKnownHostsFile",
 			"IdentityAgent",
 			"IdentityFile",
-			"PKCS11Provider",
 			"RevokedHostKeys",
-			"SecurityKeyProvider",
-			"XAuthLocation",
 		];
 		const options = Object.fromEntries(keys.map((key) => [key, "value"]));
 		expect(validateDeploymentSshOptions(options)).toEqual({
 			options: {},
 			ignored: keys,
 		});
+	});
+
+	it.each<[string, string, boolean]>([
+		["ForwardAgent", "yes", true],
+		["forwardagent", "NO", true],
+		// A path or variable forwards that local socket, such as the Docker socket.
+		["ForwardAgent", "/var/run/docker.sock", false],
+		["ForwardAgent", "$SSH_AUTH_SOCK", false],
+		["ForwardAgent", "true", false],
+		["SetEnv", "FOO=bar", true],
+		["setenv", "FOO=bar BAZ_2=a=b,c:/d", true],
+		["SetEnv", "EMPTY=", true],
+		// OpenSSH 10.0 and later expand these from the local environment.
+		["SetEnv", "X=${AWS_SECRET_ACCESS_KEY}", false],
+		["SetEnv", "X=%u", false],
+		["SetEnv", 'X="a b"', false],
+		["SetEnv", "X='a'", false],
+		["SetEnv", "X=a\\ b", false],
+		["SetEnv", "X=a #comment", false],
+		["SetEnv", "X=a\u0009Y=b", false],
+		["SetEnv", "X=a  Y=b", false],
+		["SetEnv", "NOVALUE", false],
+		["SetEnv", "=a", false],
+		["SetEnv", "", false],
+		["constructor", "yes", false],
+	])("accepts %s %j: %s", (key, value, accepted) => {
+		const { options } = validateDeploymentSshOptions({ [key]: value });
+		expect(Object.keys(options).length === 1).toBe(accepted);
+	});
+
+	it.each([
+		"Host",
+		"Match",
+		"Include",
+		"ProxyCommand",
+		"proxycommand",
+		"LocalCommand",
+		"PermitLocalCommand",
+		"RemoteCommand",
+		"KnownHostsCommand",
+		"PKCS11Provider",
+		"SecurityKeyProvider",
+		"SmartcardDevice",
+		"XAuthLocation",
+		"ProxyJump",
+	])("rejects %s, like coder server", (key) => {
+		expect(() =>
+			validateDeploymentSshOptions({ [key]: "sh -c 'touch /tmp/pwned'" }),
+		).toThrow("is not allowed");
 	});
 
 	it("ignores an option repeated in another case", () => {
