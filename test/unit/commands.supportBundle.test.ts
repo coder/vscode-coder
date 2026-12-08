@@ -23,6 +23,7 @@ import {
 
 import type { Workspace } from "coder/site/src/api/typesGenerated";
 
+import type { CoderApi } from "@/api/coderApi";
 import type { Commands } from "@/commands";
 
 vi.mock("@/cli/cliExec", async (importOriginal) => ({
@@ -69,9 +70,10 @@ async function setup(
 	const getWorkspace = vi.fn(() =>
 		Promise.resolve(options.latest ?? TEST_WORKSPACE),
 	);
+	const getWorkspaces = vi.fn<CoderApi["getWorkspaces"]>();
 	const commands = createTestCommands({
 		baseUrl: "https://coder.test",
-		client: { getWorkspace },
+		client: { getWorkspace, getWorkspaces },
 		deploymentManager: {
 			isAuthenticated: () => options.authenticated ?? true,
 		},
@@ -95,6 +97,7 @@ async function setup(
 		...harness,
 		commands,
 		getWorkspace,
+		getWorkspaces,
 		logger,
 		connect: (agentName: string) => {
 			commands.workspace = TEST_WORKSPACE;
@@ -290,4 +293,46 @@ describe("Commands.supportBundle", () => {
 			});
 		},
 	);
+
+	it("offers a local-only bundle when the picker cannot fetch workspaces", async () => {
+		const { commands, getWorkspaces, promptDetail, bundleEvent } =
+			await setup();
+		getWorkspaces.mockRejectedValue(new Error("getaddrinfo ENOTFOUND"));
+		const picker = mockWorkspacePicker();
+
+		const bundle = commands.supportBundle();
+		await vi.waitFor(() =>
+			expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
+				"Failed to fetch workspaces: getaddrinfo ENOTFOUND",
+			),
+		);
+		picker.hide();
+
+		await expect(bundle).resolves.toBe("local_only");
+		expect(promptDetail(LOCAL_PROMPT)?.split("\n")[0]).toBe(
+			"Could not fetch workspaces from the deployment.",
+		);
+		expect(bundleEvent()).toMatchObject({
+			outcome: "local_only",
+			local_only_reason: "workspace_fetch_error",
+		});
+	});
 });
+
+/** A workspace picker that searches once on show; `hide` closes it. */
+function mockWorkspacePicker() {
+	const changed = new vscode.EventEmitter<string>();
+	const hidden = new vscode.EventEmitter<void>();
+	const selected = new vscode.EventEmitter<readonly vscode.QuickPickItem[]>();
+	const picker = {
+		onDidChangeValue: changed.event,
+		onDidHide: hidden.event,
+		onDidChangeSelection: selected.event,
+		show: () => changed.fire(""),
+		dispose: () => undefined,
+	};
+	vi.mocked(vscode.window.createQuickPick).mockReturnValue(
+		picker as vscode.QuickPick<vscode.QuickPickItem>,
+	);
+	return { hide: () => hidden.fire() };
+}

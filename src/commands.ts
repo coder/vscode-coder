@@ -61,7 +61,6 @@ import {
 	createLocalSupportBundle,
 	createSupportBundle,
 	type SupportBundleContext,
-	type SupportBundleKind,
 } from "./supportBundle/command";
 import { runExportTelemetryCommand } from "./telemetry/export/command";
 import { reportElapsedProgress, withProgress } from "./ui/progress";
@@ -89,6 +88,7 @@ import type { LoginCoordinator, LoginMethod } from "./login/loginCoordinator";
 import type { MementoManager } from "./storage/mementoManager";
 import type { PathResolver } from "./storage/pathResolver";
 import type { SecretsManager, SessionAuth } from "./storage/secretsManager";
+import type { SupportBundleKind } from "./supportBundle/types";
 import type { TelemetryService } from "./telemetry/service";
 import type { NetcheckPanelFactory } from "./webviews/netcheck/netcheckPanelFactory";
 import type { SpeedtestPanelFactory } from "./webviews/speedtest/speedtestPanelFactory";
@@ -506,7 +506,7 @@ export class Commands {
 					ctx,
 				);
 			case "failed":
-				return createLocalSupportBundle(ctx, "workspace_lookup_error");
+				return createLocalSupportBundle(ctx, "workspace_fetch_error");
 			case "cancelled":
 				telemetry.abort("workspace_picker");
 				return undefined;

@@ -297,7 +297,7 @@ Emitted by `DiagnosticTelemetry` around each diagnostic command.
 | `format`                                   | `json`, `otlp` (telemetry export only)                                                                                  |
 | `severity`                                 | `ok`, `warning`, `error` (netcheck only)                                                                                |
 | `outcome`                                  | `deployment`, `local_only` (support bundle only; the kind of bundle saved)                                              |
-| `local_only_reason`                        | `signed_out`, `workspace_lookup_error`, `deployment_error` (local-only support bundles only)                            |
+| `local_only_reason`                        | `signed_out`, `workspace_fetch_error`, `workspace_lookup_error`, `deployment_error` (local-only support bundles only)   |
 | `requested_duration_seconds` (measurement) | speed test only                                                                                                         |
 | `interval.count` (measurement)             | speed test only                                                                                                         |
 | `throughput_mbits` (measurement)           | speed test only                                                                                                         |

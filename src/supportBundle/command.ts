@@ -23,16 +23,9 @@ import type { CliFeatureSet } from "../featureSet";
 import type { DiagnosticTrace } from "../instrumentation/diagnostics";
 import type { Logger } from "../logging/logger";
 
+import type { LocalOnlyReason, SupportBundleKind } from "./types";
+
 const zipAsync = promisify(zip);
-
-/** `deployment` bundles come from `coder support bundle`; `local_only` bundles hold only local VS Code diagnostics. */
-export type SupportBundleKind = "deployment" | "local_only";
-
-/** Why a bundle holds only local VS Code diagnostics. */
-export type LocalOnlyReason =
-	| "signed_out"
-	| "workspace_lookup_error"
-	| "deployment_error";
 
 /** A workspace to run `coder support bundle` against. */
 export interface SupportBundleWorkspace {
@@ -67,7 +60,14 @@ type WrittenBundle =
 			readonly error?: unknown;
 	  };
 
-const REVEAL_ACTION = "Reveal in File Explorer";
+/** The disclosure modal and save dialog shown before writing a bundle. */
+interface SavePrompt {
+	readonly title: string;
+	readonly intro: string;
+	readonly items: readonly string[];
+	readonly fileName: string;
+	readonly saveTitle: string;
+}
 
 const LOCAL_ITEMS = [
 	"Coder extension and connection logs from recent VS Code windows",
@@ -85,22 +85,18 @@ export async function createSupportBundle(
 	workspace: SupportBundleWorkspace,
 	ctx: SupportBundleContext,
 ): Promise<SupportBundleKind | undefined> {
-	const uri = await askToSave(ctx, {
-		title: "Create a support bundle?",
-		intro: "A support bundle may contain sensitive information. It collects:",
-		items: ["Deployment and workspace diagnostics", ...LOCAL_ITEMS],
-		fileName: "coder-support",
-		saveTitle: "Save Support Bundle",
-	});
-	if (!uri) {
-		return undefined;
-	}
-
 	return saveBundle(
-		uri,
-		`Creating support bundle for ${workspace.workspaceId}`,
 		ctx,
-		(job, task) => writeBundleWithFallback(uri.fsPath, workspace, job, task),
+		{
+			title: "Create a support bundle?",
+			intro: "A support bundle may contain sensitive information. It collects:",
+			items: ["Deployment and workspace diagnostics", ...LOCAL_ITEMS],
+			fileName: "coder-support",
+			saveTitle: "Save Support Bundle",
+		},
+		`Creating support bundle for ${workspace.workspaceId}`,
+		(outputPath, job, task) =>
+			writeBundleWithFallback(outputPath, workspace, job, task),
 	);
 }
 
@@ -113,39 +109,44 @@ export async function createLocalSupportBundle(
 	reason: LocalOnlyReason,
 	error?: unknown,
 ): Promise<SupportBundleKind | undefined> {
-	const uri = await askToSave(ctx, {
-		title: "Create a local-only support bundle?",
-		intro: `${describeReason(reason, error)}\n\nThe bundle won't include deployment and workspace diagnostics. It collects:`,
-		items: LOCAL_ITEMS,
-		fileName: "coder-support-local",
-		saveTitle: "Save Local-Only Support Bundle",
-	});
-	if (!uri) {
-		return undefined;
-	}
-
 	return saveBundle(
-		uri,
-		"Creating local-only support bundle",
 		ctx,
-		async (job, task) => {
+		{
+			title: "Create a local-only support bundle?",
+			intro: `${describeReason(reason, error)}\n\nThe bundle won't include deployment and workspace diagnostics. It collects:`,
+			items: LOCAL_ITEMS,
+			fileName: "coder-support-local",
+			saveTitle: "Save Local-Only Support Bundle",
+		},
+		"Creating local-only support bundle",
+		async (outputPath, job, task) => {
 			task.progress.report({ message: "Collecting VS Code logs..." });
-			await writeLocalBundle(uri.fsPath, job, task);
+			await writeLocalBundle(outputPath, job, task);
 			return { kind: "local_only", reason, error };
 		},
 	);
 }
 
 /**
- * Run `write` under a cancellable progress notification, then report the
- * outcome. Logs and telemetry are flushed once, before `write` reads them.
+ * Ask where to save the bundle, run `write` under a cancellable progress
+ * notification, then report the outcome. Logs and telemetry are flushed
+ * once, before `write` reads them.
  */
 async function saveBundle(
-	uri: vscode.Uri,
-	title: string,
 	ctx: SupportBundleContext,
-	write: (job: BundleJob, task: ProgressContext) => Promise<WrittenBundle>,
+	prompt: SavePrompt,
+	progressTitle: string,
+	write: (
+		outputPath: string,
+		job: BundleJob,
+		task: ProgressContext,
+	) => Promise<WrittenBundle>,
 ): Promise<SupportBundleKind | undefined> {
+	const uri = await askToSave(ctx, prompt);
+	if (!uri) {
+		return undefined;
+	}
+
 	const { logger, telemetry } = ctx;
 	const job: BundleJob = {
 		...ctx,
@@ -157,11 +158,14 @@ async function saveBundle(
 			);
 		}),
 	};
-	const result = await withCancellableProgress((task) => write(job, task), {
-		location: vscode.ProgressLocation.Notification,
-		title,
-		cancellable: true,
-	});
+	const result = await withCancellableProgress(
+		(task) => write(uri.fsPath, job, task),
+		{
+			location: vscode.ProgressLocation.Notification,
+			title: progressTitle,
+			cancellable: true,
+		},
+	);
 	if (!result.ok) {
 		if (result.cancelled) {
 			telemetry.abort("progress");
@@ -178,11 +182,7 @@ async function saveBundle(
 	}
 
 	const bundle = result.value;
-	if (bundle.kind === "deployment") {
-		telemetry.succeedSupportBundle("deployment");
-	} else {
-		telemetry.succeedSupportBundle("local_only", bundle.reason);
-	}
+	telemetry.succeedSupportBundle(bundle);
 	void offerToReveal(uri, bundle, logger);
 	return bundle.kind;
 }
@@ -271,6 +271,8 @@ function describeReason(reason: LocalOnlyReason, error?: unknown): string {
 	switch (reason) {
 		case "signed_out":
 			return "You are not signed in to a Coder deployment.";
+		case "workspace_fetch_error":
+			return "Could not fetch workspaces from the deployment.";
 		case "workspace_lookup_error":
 			return `Could not look up the workspace${detail}`;
 		case "deployment_error":
@@ -289,15 +291,15 @@ async function offerToReveal(
 			bundle.kind === "deployment"
 				? await vscode.window.showInformationMessage(
 						`Support bundle saved to ${uri.fsPath}`,
-						REVEAL_ACTION,
+						"Reveal in File Explorer",
 					)
 				: await vscode.window.showWarningMessage(
 						escapeNotificationLinks(
 							`Local-only support bundle saved to ${uri.fsPath}. It doesn't include deployment or workspace diagnostics. ${describeReason(bundle.reason, bundle.error)}`,
 						),
-						REVEAL_ACTION,
+						"Reveal in File Explorer",
 					);
-		if (action === REVEAL_ACTION) {
+		if (action === "Reveal in File Explorer") {
 			await vscode.commands.executeCommand("revealFileInOS", uri);
 		}
 	} catch (error) {
@@ -311,13 +313,7 @@ async function offerToReveal(
  */
 async function askToSave(
 	{ telemetry }: SupportBundleContext,
-	prompt: {
-		readonly title: string;
-		readonly intro: string;
-		readonly items: readonly string[];
-		readonly fileName: string;
-		readonly saveTitle: string;
-	},
+	prompt: SavePrompt,
 ): Promise<vscode.Uri | undefined> {
 	const detail = [
 		prompt.intro,

@@ -10,7 +10,6 @@ import { DiagnosticTelemetry } from "@/instrumentation/diagnostics";
 import {
 	createLocalSupportBundle,
 	createSupportBundle,
-	type LocalOnlyReason,
 	type SupportBundleContext,
 	type SupportBundleWorkspace,
 } from "@/supportBundle/command";
@@ -24,6 +23,8 @@ import {
 	LOCAL_PROMPT,
 	setupSupportBundle,
 } from "./supportBundleHarness";
+
+import type { LocalOnlyReason } from "@/supportBundle/types";
 
 vi.mock("@/cli/cliExec", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/cli/cliExec")>()),

@@ -5,7 +5,7 @@ import { vscodeProposed } from "../vscode/proposed";
 import type { CoderApi } from "../api/coderApi";
 import type { Logger } from "../logging/logger";
 import type { MementoManager } from "../storage/mementoManager";
-import type { SupportBundleKind } from "../supportBundle/command";
+import type { SupportBundleKind } from "../supportBundle/types";
 
 export interface ConnectionFailurePromptOptions {
 	readonly safeHostname: string;
