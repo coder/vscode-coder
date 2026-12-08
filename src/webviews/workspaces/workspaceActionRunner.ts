@@ -177,10 +177,11 @@ export class WorkspaceActionRunner {
 			const parameters = await telemetry.traceParametersPrompt(() =>
 				collectUpdateParameters(this.client, workspace),
 			);
-			const serverFeatures =
-				workspace.latest_build.status === "running"
-					? await this.serverFeatures(ctx.signal)
-					: serverFeatureSet(null);
+			const serverFeatures = await this.serverFeatures(
+				workspace,
+				action,
+				ctx.signal,
+			);
 			return telemetry.traceAction("update", () =>
 				updateWorkspaceViaApi(ctx, workspace, serverFeatures, parameters),
 			);
@@ -192,18 +193,27 @@ export class WorkspaceActionRunner {
 				restartWorkspace(
 					ctx,
 					workspace,
-					workspace.outdated
-						? serverFeatureSet(null)
-						: await this.serverFeatures(ctx.signal),
+					await this.serverFeatures(workspace, action, ctx.signal),
 				),
 			delete: () => runBuild(ctx, workspace.id, { transition: "delete" }),
 		}[action];
 		await telemetry.traceAction(action, builds);
 	}
 
+	/** Asks the server for its version only when `action` could restart in one build. */
 	private async serverFeatures(
+		workspace: Workspace,
+		action: WorkspaceAction,
 		signal?: AbortSignal,
 	): Promise<ServerFeatureSet> {
+		// Only a running workspace restarts, and a plain restart of an outdated
+		// one takes two builds anyway.
+		const oneBuild =
+			workspace.latest_build.status === "running" &&
+			(action === "update" || !workspace.outdated);
+		if (!oneBuild) {
+			return serverFeatureSet(null);
+		}
 		throwIfAborted(signal);
 		const { version } = await this.client.getBuildInfo();
 		throwIfAborted(signal);
