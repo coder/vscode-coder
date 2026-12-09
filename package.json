@@ -617,7 +617,7 @@
 				},
 				{
 					"command": "coder.supportBundle",
-					"when": "coder.authenticated"
+					"when": "true"
 				},
 				{
 					"command": "coder.navigateToWorkspace",

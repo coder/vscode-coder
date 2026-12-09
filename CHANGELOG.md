@@ -11,6 +11,9 @@
 
 - Support bundles include the VS Code window log, which records the editor's
   remote connection and reconnect attempts.
+- **Coder: Create Support Bundle** is available while signed out. When it can't
+  collect deployment diagnostics, it saves a local-only bundle of VS Code logs,
+  telemetry, and settings instead.
 - When VS Code gives up on the remote connection, the extension offers to
   create a support bundle, and offers it again after a reload for up to a day.
 - Deployments can set `ForwardAgent` to `yes` or `no`, and `SetEnv` to plain

@@ -34,6 +34,7 @@ function setup() {
 		succeedSpeedtest: vi.fn(),
 		succeedExport: vi.fn(),
 		succeedNetcheck: vi.fn(),
+		succeedSupportBundle: vi.fn(),
 	};
 	const display = vi.fn();
 

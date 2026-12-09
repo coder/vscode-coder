@@ -16,6 +16,7 @@ export function createTestCommands(
 		services?: Record<string, unknown>;
 		baseUrl?: string;
 		client?: Partial<CoderApi>;
+		deploymentManager?: Partial<DeploymentManager>;
 	} = {},
 ): Commands {
 	const services: Record<string, unknown> = {
@@ -32,6 +33,6 @@ export function createTestCommands(
 			get: (_, name: string) => () => services[name] ?? {},
 		}),
 		createTestCoderApi({ baseUrl: options.baseUrl, overrides: options.client }),
-		{} as DeploymentManager,
+		(options.deploymentManager ?? {}) as DeploymentManager,
 	);
 }

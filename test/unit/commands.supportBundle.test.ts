@@ -1,10 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import * as vscode from "vscode";
 
 import * as cliExec from "@/cli/cliExec";
-import { Commands } from "@/commands";
-import { appendVsCodeLogs } from "@/supportBundle/appendVsCodeLogs";
-import { getRemoteServerDataPath } from "@/supportBundle/remoteServerDataPath";
 import {
 	AgentTreeItem,
 	WorkspaceTreeItem,
@@ -13,42 +12,26 @@ import {
 import { agent, resource, workspace } from "@repo/mocks";
 
 import { createTestCoderApi } from "../mocks/coderApi";
-import { createTelemetryHarness } from "../mocks/telemetry";
+import { createTestCommands } from "../mocks/commands";
+import { createMockLogger } from "../mocks/testHelpers";
+
 import {
-	config,
-	createMockLogger,
-	MockProgressReporter,
-	MockUserInteraction,
-} from "../mocks/testHelpers";
+	CLI_ENTRY,
+	LOCAL_PROMPT,
+	setupSupportBundle,
+} from "./supportBundle/supportBundleHarness";
+
+import type { Workspace } from "coder/site/src/api/typesGenerated";
 
 import type { CoderApi } from "@/api/coderApi";
-import type { ServiceContainer } from "@/container";
-import type { DeploymentManager } from "@/deployment/deploymentManager";
+import type { Commands } from "@/commands";
 
-vi.mock("@/cli/cliExec", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("@/cli/cliExec")>();
-	return { ...actual, version: vi.fn(), supportBundle: vi.fn() };
-});
-
-vi.mock("@/supportBundle/appendVsCodeLogs", () => ({
-	appendVsCodeLogs: vi.fn(),
+vi.mock("@/cli/cliExec", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/cli/cliExec")>()),
+	version: vi.fn(),
+	supportBundle: vi.fn(),
 }));
 
-vi.mock("@/supportBundle/remoteServerDataPath", async (importOriginal) => {
-	const actual =
-		await importOriginal<
-			typeof import("@/supportBundle/remoteServerDataPath")
-		>();
-	return { ...actual, getRemoteServerDataPath: vi.fn() };
-});
-
-const OUTPUT_PATH = "/tmp/bundle.zip";
-// Derived from the mocked data path by the real toRemoteLogGlobs.
-const REMOTE_LOG_GLOBS = [
-	"~/.vscode-server/data/logs/**/*.log",
-	"~/.vscode-server/.*.log",
-	"~/.vscode-server/cli/servers/*/log.txt",
-];
 const TEST_WORKSPACE = workspace({
 	owner_name: "owner",
 	name: "ws",
@@ -64,63 +47,97 @@ const TEST_WORKSPACE = workspace({
 		],
 	},
 });
+const LIVE_AUTHORITY = "ssh-remote+coder-vscode.example--owner--ws.main";
+// Remote-SSH install paths per SSH host, so the server log globs the CLI
+// receives show which remote authority the command resolved.
+const INSTALL_PATHS = {
+	"coder-vscode.coder.test--owner--ws.dev": "/srv/dev",
+	"coder-vscode.coder.test--owner--ws.main": "/srv/main",
+	"coder-vscode.example--owner--ws.main": "/srv/live",
+};
 
-function setup(options: { cliVersion?: string } = {}) {
-	vi.clearAllMocks();
-	new MockProgressReporter();
-	config({});
-	setRemoteAuthority(undefined);
-	const { sink, service } = createTelemetryHarness();
-
-	vi.mocked(vscode.window.showSaveDialog).mockResolvedValue(
-		vscode.Uri.file(OUTPUT_PATH),
-	);
-	// Accept the collection disclosure dialog by default.
-	const interaction = new MockUserInteraction();
-	interaction.setResponse("Create a support bundle?", "Continue");
-	vi.mocked(cliExec.version).mockResolvedValue(options.cliVersion ?? "v2.36.0");
-	vi.mocked(cliExec.supportBundle).mockResolvedValue(undefined);
-	vi.mocked(getRemoteServerDataPath).mockResolvedValue({
-		value: "~/.vscode-server",
-		style: "posix",
+async function setup(
+	options: { authenticated?: boolean; latest?: Workspace } = {},
+) {
+	const harness = await setupSupportBundle({
+		"remote.SSH.serverInstallPath": INSTALL_PATHS,
 	});
-	vi.mocked(appendVsCodeLogs).mockResolvedValue(undefined);
+	vi.mocked(cliExec.version).mockResolvedValue("v2.36.0");
+	await useEditorInstall(harness.dir);
+	setRemoteAuthority(undefined);
 
 	const logger = createMockLogger();
-	const serviceContainer = {
-		getTelemetryService: () => service,
-		getLogger: () => logger,
-		getPathResolver: () => ({
-			getGlobalConfigDir: () => "/cfg",
-			getProxyLogPath: () => "/logs/proxy",
-			getCodeLogDir: () => "/logs/code",
-			getTelemetryPath: () => "/logs/telemetry",
-		}),
-		getMementoManager: () => ({}),
-		getSecretsManager: () => ({}),
-		getCliManager: () => ({
-			locateBinary: vi.fn(() => Promise.resolve("/bin/coder")),
-			configure: vi.fn(() => Promise.resolve()),
-		}),
-		getLoginCoordinator: () => ({}),
-		getDuplicateWorkspaceIpc: () => ({}),
-		getSpeedtestPanelFactory: () => ({}),
-		getNetcheckPanelFactory: () => ({}),
-	} as unknown as ServiceContainer;
-
-	const client = createTestCoderApi({
+	const getWorkspace = vi.fn(() =>
+		Promise.resolve(options.latest ?? TEST_WORKSPACE),
+	);
+	const getWorkspaces = vi.fn<CoderApi["getWorkspaces"]>();
+	const commands = createTestCommands({
 		baseUrl: "https://coder.test",
-		token: "token",
-		overrides: { getWorkspace: vi.fn(() => Promise.resolve(TEST_WORKSPACE)) },
+		client: { getWorkspace, getWorkspaces },
+		deploymentManager: {
+			isAuthenticated: () => options.authenticated ?? true,
+		},
+		services: {
+			getLogger: logger,
+			getTelemetryService: harness.telemetryService,
+			getCliManager: {
+				locateBinary: () => Promise.resolve("/bin/coder"),
+				configure: () => Promise.resolve(),
+			},
+			getPathResolver: {
+				getGlobalConfigDir: () => path.join(harness.dir, "cfg"),
+				getProxyLogPath: () => harness.logSources.proxyLogDir,
+				getCodeLogDir: () => path.join(harness.dir, "code"),
+				getTelemetryPath: () => path.join(harness.dir, "telemetry"),
+			},
+		},
 	});
 
-	const commands = new Commands(
-		serviceContainer,
-		client,
-		{} as DeploymentManager,
-	);
+	return {
+		...harness,
+		commands,
+		getWorkspace,
+		getWorkspaces,
+		logger,
+		connect: (agentName: string) => {
+			commands.workspace = TEST_WORKSPACE;
+			commands.agent = agent({ name: agentName });
+			commands.remoteWorkspaceClient = createTestCoderApi({
+				baseUrl: "https://coder.test",
+			});
+			setRemoteAuthority(LIVE_AUTHORITY);
+		},
+		/** The workspace, agent and first server log glob the CLI received. */
+		cliTarget: () => {
+			const [, workspaceId, cliOptions] =
+				vi.mocked(cliExec.supportBundle).mock.lastCall ?? [];
+			return {
+				workspaceId,
+				agentName: cliOptions?.agentName,
+				serverLogs: cliOptions?.workspaceFiles?.[0],
+			};
+		},
+	};
+}
 
-	return { commands, client, logger, interaction, sink };
+/** A Remote-SSH editor whose server data folder is `.vscode-server`. */
+async function useEditorInstall(appRoot: string): Promise<void> {
+	await fs.writeFile(
+		path.join(appRoot, "product.json"),
+		JSON.stringify({ serverDataFolderName: ".vscode-server" }),
+	);
+	const env = vscode.env as { appRoot: string };
+	const previous = env.appRoot;
+	env.appRoot = appRoot;
+	onTestFinished(() => {
+		env.appRoot = previous;
+	});
+	vi.mocked(vscode.extensions.getExtension).mockImplementation(
+		(id) =>
+			(id === "ms-vscode-remote.remote-ssh" ? { id } : undefined) as
+				| vscode.Extension<unknown>
+				| undefined,
+	);
 }
 
 function setRemoteAuthority(value: string | undefined): void {
@@ -134,191 +151,188 @@ function agentItem(agentName: string): AgentTreeItem {
 	);
 }
 
-function connectToWorkspace(
-	commands: Commands,
-	client: CoderApi,
-	remoteAuthority: string,
-	agentName?: string,
-): void {
-	commands.workspace = TEST_WORKSPACE;
-	commands.agent = agentName ? agent({ name: agentName }) : undefined;
-	commands.remoteWorkspaceClient = client;
-	setRemoteAuthority(remoteAuthority);
-}
-
 describe("Commands.supportBundle", () => {
-	it("collects the selected agent's bundle with remote log globs", async () => {
-		const { commands, logger } = setup();
-
-		await commands.supportBundle(agentItem("dev"));
-
-		// The buffered below-level connection logs are replayed for the bundle,
-		// keeping the ring so a later failure flush still has them, and before the
-		// CLI runs so the channel has time to write them to disk.
-		expect(logger.flush).toHaveBeenCalledWith("support_bundle", {
-			retain: true,
-		});
-		expect(vi.mocked(logger.flush).mock.invocationCallOrder[0]).toBeLessThan(
-			vi.mocked(cliExec.supportBundle).mock.invocationCallOrder[0],
-		);
-
-		expect(cliExec.supportBundle).toHaveBeenCalledWith(
-			expect.anything(),
-			"owner/ws",
-			expect.objectContaining({
-				outputPath: OUTPUT_PATH,
-				agentName: "dev",
-				workspaceFiles: REMOTE_LOG_GLOBS,
-			}),
-		);
-		// The authority is reconstructed from the item's workspace and agent.
-		expect(getRemoteServerDataPath).toHaveBeenCalledWith(
-			expect.objectContaining({
-				remoteAuthority: "ssh-remote+coder-vscode.coder.test--owner--ws.dev",
-			}),
-		);
-	});
-
-	it("skips an agent the workspace no longer has", async () => {
-		const { commands, sink } = setup();
-
-		await commands.supportBundle(agentItem("gone"));
-
-		expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(
-			"owner/ws's selected agent is no longer available. Refresh and try again.",
-		);
-		expect(cliExec.supportBundle).not.toHaveBeenCalled();
-		expect(
-			sink.eventsNamed("command.diagnostic.completed")[0].properties,
-		).toMatchObject({ abort_stage: "unavailable", result: "aborted" });
-	});
-
-	it("collects from an agent that is no longer connected", async () => {
-		const { commands, client } = setup();
-		vi.mocked(client.getWorkspace).mockResolvedValueOnce(
-			workspace({
+	interface TargetCase {
+		name: string;
+		run: (commands: Commands) => Promise<unknown>;
+		connectedAgent?: string;
+		authenticated?: boolean;
+		latest?: Workspace;
+		agentName: string | undefined;
+		serverPath: string;
+	}
+	it.each<TargetCase>([
+		{
+			name: "a sidebar agent",
+			run: (commands) => commands.supportBundle(agentItem("dev")),
+			agentName: "dev",
+			serverPath: "/srv/dev",
+		},
+		{
+			name: "a disconnected sidebar agent",
+			run: (commands) => commands.supportBundle(agentItem("dev")),
+			latest: workspace({
 				...TEST_WORKSPACE,
 				agents: [
 					agent({ id: "agent-dev", name: "dev", status: "disconnected" }),
 				],
 			}),
-		);
+			agentName: "dev",
+			serverPath: "/srv/dev",
+		},
+		{
+			name: "a sidebar workspace, using its first agent's server",
+			run: (commands) =>
+				commands.supportBundle(new WorkspaceTreeItem(TEST_WORKSPACE, false)),
+			agentName: undefined,
+			serverPath: "/srv/main",
+		},
+		{
+			name: "a sidebar agent over the active connection",
+			run: (commands) => commands.supportBundle(agentItem("dev")),
+			connectedAgent: "main",
+			agentName: "dev",
+			serverPath: "/srv/dev",
+		},
+		{
+			name: "the active connection",
+			run: (commands) => commands.supportBundle(),
+			connectedAgent: "main",
+			agentName: "main",
+			serverPath: "/srv/live",
+		},
+		{
+			name: "the active connection while signed out",
+			run: (commands) => commands.supportBundle(),
+			connectedAgent: "main",
+			authenticated: false,
+			agentName: "main",
+			serverPath: "/srv/live",
+		},
+	])(
+		"bundles deployment diagnostics for $name",
+		async ({ run, connectedAgent, authenticated, latest, ...expected }) => {
+			const { commands, connect, cliTarget, bundleEntries, logger } =
+				await setup({ authenticated, latest });
+			if (connectedAgent) {
+				connect(connectedAgent);
+			}
 
-		await commands.supportBundle(agentItem("dev"));
+			await expect(run(commands)).resolves.toBe("deployment");
 
-		expect(cliExec.supportBundle).toHaveBeenCalledWith(
-			expect.anything(),
-			"owner/ws",
-			expect.objectContaining({ agentName: "dev" }),
+			expect(cliTarget()).toEqual({
+				workspaceId: "owner/ws",
+				agentName: expected.agentName,
+				serverLogs: `${expected.serverPath}/.vscode-server/data/logs/**/*.log`,
+			});
+			await expect(bundleEntries()).resolves.toContain(CLI_ENTRY);
+			// Retained so a later connection-failure flush still replays them.
+			expect(logger.flush).toHaveBeenCalledWith("support_bundle", {
+				retain: true,
+			});
+		},
+	);
+
+	it("skips an agent the workspace no longer has", async () => {
+		const { commands, modalPrompts, bundleEvent } = await setup();
+
+		await expect(
+			commands.supportBundle(agentItem("gone")),
+		).resolves.toBeUndefined();
+
+		expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(
+			"owner/ws's selected agent is no longer available. Refresh and try again.",
 		);
+		expect(modalPrompts()).toEqual([]);
+		expect(bundleEvent()).toMatchObject({
+			abort_stage: "unavailable",
+			result: "aborted",
+		});
 	});
 
-	it("prefers the selected item over the active connection", async () => {
-		const { commands, client } = setup();
-		connectToWorkspace(
-			commands,
-			client,
-			"ssh-remote+coder-vscode.example--owner--ws.main",
-			"main",
+	interface LocalOnlyCase {
+		name: string;
+		authenticated: boolean;
+		lookupError?: Error;
+		reason: string;
+		detail: string;
+	}
+	it.each<LocalOnlyCase>([
+		{
+			name: "signed out",
+			authenticated: false,
+			reason: "signed_out",
+			detail: "You are not signed in to a Coder deployment.",
+		},
+		{
+			name: "the workspace lookup fails",
+			authenticated: true,
+			lookupError: new Error("getaddrinfo ENOTFOUND"),
+			reason: "workspace_lookup_error",
+			detail: "Could not look up the workspace: getaddrinfo ENOTFOUND",
+		},
+	])(
+		"offers a local-only bundle when $name",
+		async ({ authenticated, lookupError, reason, detail }) => {
+			const { commands, getWorkspace, promptDetail, bundleEvent } = await setup(
+				{ authenticated },
+			);
+			if (lookupError) {
+				getWorkspace.mockRejectedValueOnce(lookupError);
+			}
+
+			await expect(
+				commands.supportBundle(lookupError ? agentItem("dev") : undefined),
+			).resolves.toBe("local_only");
+
+			expect(promptDetail(LOCAL_PROMPT)?.split("\n")[0]).toBe(detail);
+			expect(cliExec.supportBundle).not.toHaveBeenCalled();
+			expect(bundleEvent()).toMatchObject({
+				outcome: "local_only",
+				local_only_reason: reason,
+			});
+		},
+	);
+
+	it("offers a local-only bundle when the picker cannot fetch workspaces", async () => {
+		const { commands, getWorkspaces, promptDetail, bundleEvent } =
+			await setup();
+		getWorkspaces.mockRejectedValue(new Error("getaddrinfo ENOTFOUND"));
+		const picker = mockWorkspacePicker();
+
+		const bundle = commands.supportBundle();
+		await vi.waitFor(() =>
+			expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
+				"Failed to fetch workspaces: getaddrinfo ENOTFOUND",
+			),
 		);
+		picker.hide();
 
-		await commands.supportBundle(agentItem("dev"));
-
-		expect(cliExec.supportBundle).toHaveBeenCalledWith(
-			expect.anything(),
-			"owner/ws",
-			expect.objectContaining({ agentName: "dev" }),
+		await expect(bundle).resolves.toBe("local_only");
+		expect(promptDetail(LOCAL_PROMPT)?.split("\n")[0]).toBe(
+			"Could not fetch workspaces from the deployment.",
 		);
-		expect(getRemoteServerDataPath).toHaveBeenCalledWith(
-			expect.objectContaining({
-				remoteAuthority: "ssh-remote+coder-vscode.coder.test--owner--ws.dev",
-			}),
-		);
-	});
-
-	it("reconstructs the authority with the first agent for workspace items", async () => {
-		const { commands } = setup();
-
-		await commands.supportBundle(new WorkspaceTreeItem(TEST_WORKSPACE, false));
-
-		expect(cliExec.supportBundle).toHaveBeenCalledWith(
-			expect.anything(),
-			"owner/ws",
-			expect.objectContaining({ agentName: undefined }),
-		);
-		expect(getRemoteServerDataPath).toHaveBeenCalledWith(
-			expect.objectContaining({
-				remoteAuthority: "ssh-remote+coder-vscode.coder.test--owner--ws.main",
-			}),
-		);
-	});
-
-	it("derives the agent and remote authority from the active connection", async () => {
-		const { commands, client } = setup();
-		const remoteAuthority = "ssh-remote+coder-vscode.example--owner--ws.main";
-		connectToWorkspace(commands, client, remoteAuthority, "main");
-
-		await commands.supportBundle();
-
-		expect(cliExec.supportBundle).toHaveBeenCalledWith(
-			expect.anything(),
-			"owner/ws",
-			expect.objectContaining({ agentName: "main" }),
-		);
-		expect(getRemoteServerDataPath).toHaveBeenCalledWith(
-			expect.objectContaining({ remoteAuthority }),
-		);
-	});
-
-	it("omits the agent when the connection has not resolved one", async () => {
-		const { commands, client } = setup();
-		connectToWorkspace(commands, client, "ssh-remote+coder-vscode.example");
-
-		await commands.supportBundle();
-
-		expect(cliExec.supportBundle).toHaveBeenCalledWith(
-			expect.anything(),
-			"owner/ws",
-			expect.objectContaining({ agentName: undefined }),
-		);
-	});
-
-	it("skips remote log collection when the CLI lacks workspace file support", async () => {
-		const { commands } = setup({ cliVersion: "v2.35.0" });
-
-		await commands.supportBundle(agentItem("dev"));
-
-		expect(cliExec.supportBundle).toHaveBeenCalledWith(
-			expect.anything(),
-			"owner/ws",
-			expect.objectContaining({ workspaceFiles: [] }),
-		);
-	});
-
-	it("describes the collected data before creating the bundle", async () => {
-		const { commands, interaction } = setup();
-
-		await commands.supportBundle(agentItem("dev"));
-
-		expect(interaction.getMessageCalls()).toContainEqual(
-			expect.objectContaining({
-				message: "Create a support bundle?",
-				items: ["Continue"],
-				options: expect.objectContaining({
-					modal: true,
-					detail: expect.stringContaining("telemetry"),
-				}),
-			}),
-		);
-	});
-
-	it("does not create a bundle when the disclosure dialog is dismissed", async () => {
-		const { commands, interaction } = setup();
-		interaction.setResponse("Create a support bundle?", undefined);
-
-		await commands.supportBundle(agentItem("dev"));
-
-		expect(vscode.window.showSaveDialog).not.toHaveBeenCalled();
-		expect(cliExec.supportBundle).not.toHaveBeenCalled();
+		expect(bundleEvent()).toMatchObject({
+			outcome: "local_only",
+			local_only_reason: "workspace_fetch_error",
+		});
 	});
 });
+
+/** A workspace picker that searches once on show; `hide` closes it. */
+function mockWorkspacePicker() {
+	const changed = new vscode.EventEmitter<string>();
+	const hidden = new vscode.EventEmitter<void>();
+	const selected = new vscode.EventEmitter<readonly vscode.QuickPickItem[]>();
+	const picker = {
+		onDidChangeValue: changed.event,
+		onDidHide: hidden.event,
+		onDidChangeSelection: selected.event,
+		show: () => changed.fire(""),
+		dispose: () => undefined,
+	};
+	vi.mocked(vscode.window.createQuickPick).mockReturnValue(
+		picker as vscode.QuickPick<vscode.QuickPickItem>,
+	);
+	return { hide: () => hidden.fire() };
+}

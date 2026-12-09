@@ -1,5 +1,4 @@
 import * as fs from "node:fs/promises";
-import * as os from "node:os";
 import * as path from "node:path";
 import * as semver from "semver";
 import * as vscode from "vscode";
@@ -21,7 +20,6 @@ import { runDiagnosticCli } from "./command/diagnosticFlow";
 import { escapeNotificationLinks } from "./common/strings";
 import { openInBrowser, toSafeHost } from "./common/url";
 import { validateAgentName } from "./common/validation";
-import { raceWithAbort } from "./error/abort";
 import { CertificateError } from "./error/certificateError";
 import { toError } from "./error/normalize";
 import { type CliFeatureSet, cliFeatureSet } from "./featureSet";
@@ -59,17 +57,13 @@ import {
 	getRecommendedSshSettings,
 } from "./remote/sshOverrides";
 import { isKeyringEnabled, resolveCliAuth } from "./settings/cli";
-import { appendVsCodeLogs } from "./supportBundle/appendVsCodeLogs";
 import {
-	getRemoteServerDataPath,
-	toRemoteLogGlobs,
-} from "./supportBundle/remoteServerDataPath";
+	createLocalSupportBundle,
+	createSupportBundle,
+	type SupportBundleContext,
+} from "./supportBundle/command";
 import { runExportTelemetryCommand } from "./telemetry/export/command";
-import {
-	reportElapsedProgress,
-	withCancellableProgress,
-	withProgress,
-} from "./ui/progress";
+import { reportElapsedProgress, withProgress } from "./ui/progress";
 import { maybeAskAgent, maybeAskUrl } from "./ui/prompts";
 import { vscodeProposed } from "./vscode/proposed";
 import { parseNetcheckReport } from "./webviews/netcheck/types";
@@ -94,6 +88,7 @@ import type { LoginCoordinator, LoginMethod } from "./login/loginCoordinator";
 import type { MementoManager } from "./storage/mementoManager";
 import type { PathResolver } from "./storage/pathResolver";
 import type { SecretsManager, SessionAuth } from "./storage/secretsManager";
+import type { SupportBundleKind } from "./supportBundle/types";
 import type { TelemetryService } from "./telemetry/service";
 import type { NetcheckPanelFactory } from "./webviews/netcheck/netcheckPanelFactory";
 import type { SpeedtestPanelFactory } from "./webviews/speedtest/speedtestPanelFactory";
@@ -456,10 +451,10 @@ export class Commands {
 		});
 	}
 
-	/** Returns the saved bundle, or undefined if none was created. */
+	/** Returns the kind of bundle saved, or undefined if none was created. */
 	public supportBundle(
 		target?: WorkspaceTarget,
-	): Promise<vscode.Uri | undefined> {
+	): Promise<SupportBundleKind | undefined> {
 		return this.diagnosticTelemetry.trace("support_bundle", (telemetry) =>
 			this.runSupportBundle(target, telemetry),
 		);
@@ -468,143 +463,57 @@ export class Commands {
 	private async runSupportBundle(
 		target: WorkspaceTarget | undefined,
 		telemetry: DiagnosticTrace,
-	): Promise<vscode.Uri | undefined> {
-		const resolved = await this.resolveDiagnosticWorkspace(
-			target,
-			"supportBundle",
-			telemetry,
-		);
-		if (!resolved) {
-			return;
-		}
-
-		const { agentName, client, workspaceId, remoteAuthority } = resolved;
-
-		if (!(await this.confirmSupportBundleCollection())) {
-			telemetry.abort("prompt");
-			return;
-		}
-
-		const outputUri = await this.promptSupportBundlePath();
-		if (!outputUri) {
-			telemetry.abort("save_dialog");
-			return;
-		}
-
-		const result = await withCancellableProgress(
-			async ({ signal, progress }) => {
-				progress.report({ message: "Resolving CLI..." });
-				// Independent of the CLI and never rejects, so resolve the globs
-				// concurrently and discard them when the CLI lacks support.
-				const remoteLogGlobs = getRemoteServerDataPath({
-					appRoot: vscode.env.appRoot,
-					remoteAuthority,
-					logger: this.logger,
-				}).then(toRemoteLogGlobs);
-				const env = await this.resolveCliEnv(client);
-
-				// The resolution APIs take no signal, so race to keep cancel honest.
-				const workspaceFiles = env.featureSet.supportBundleWorkspaceFiles
-					? await raceWithAbort(remoteLogGlobs, signal)
-					: [];
-
-				progress.report({ message: "Collecting diagnostics..." });
-				// Flush buffered below-level connection logs before the CLI runs so
-				// the channel has time to write them to disk; retain the ring so a
-				// later failure flush still replays them. Best-effort: the channel
-				// writes on its own schedule, so the tail may not land in this bundle.
+	): Promise<SupportBundleKind | undefined> {
+		const ctx: SupportBundleContext = {
+			logSources: {
+				activeProxyLogPath: this.workspaceLogPath,
+				proxyLogDir: this.pathResolver.getProxyLogPath(),
+				extensionLogDir: this.pathResolver.getCodeLogDir(),
+				telemetryDir: this.pathResolver.getTelemetryPath(),
+			},
+			flush: async () => {
+				// Retain the ring so a later failure flush still replays these entries.
 				this.logger.flush("support_bundle", { retain: true });
-				await cliExec.supportBundle(env, workspaceId, {
-					outputPath: outputUri.fsPath,
-					agentName,
-					workspaceFiles,
-					signal,
-				});
-
-				progress.report({ message: "Adding VS Code logs..." });
-				await appendVsCodeLogs(
-					outputUri.fsPath,
-					{
-						activeProxyLogPath: this.workspaceLogPath,
-						proxyLogDir: this.pathResolver.getProxyLogPath(),
-						extensionLogDir: this.pathResolver.getCodeLogDir(),
-						telemetryDir: this.pathResolver.getTelemetryPath(),
-					},
-					this.logger,
-				);
-
-				return outputUri;
+				await this.telemetryService.flush();
 			},
-			{
-				location: vscode.ProgressLocation.Notification,
-				title: `Creating support bundle for ${workspaceId}`,
-				cancellable: true,
-			},
-		);
-
-		if (!result.ok) {
-			if (result.cancelled) {
-				telemetry.abort("progress");
-				return;
-			}
-			telemetry.error();
-			this.logger.error("Support bundle failed", result.error);
-			vscode.window.showErrorMessage(
-				escapeNotificationLinks(
-					`Support bundle failed: ${toError(result.error).message}`,
-				),
-			);
-			return;
+			logger: this.logger,
+			telemetry,
+		};
+		const connected = this.workspace && this.remoteWorkspaceClient;
+		if (!target && !connected && !this.deploymentManager.isAuthenticated()) {
+			return createLocalSupportBundle(ctx, "signed_out");
 		}
 
-		// Not awaited: the notification can close without resolving.
-		void this.offerToRevealSupportBundle(result.value);
-		return result.value;
-	}
-
-	private async offerToRevealSupportBundle(bundle: vscode.Uri): Promise<void> {
+		let resolved: WorkspaceResolution;
 		try {
-			const action = await vscode.window.showInformationMessage(
-				`Support bundle saved to ${bundle.fsPath}`,
-				"Reveal in File Explorer",
-			);
-			if (action === "Reveal in File Explorer") {
-				await vscode.commands.executeCommand("revealFileInOS", bundle);
-			}
+			resolved = await this.resolveClientAndWorkspace(target, "supportBundle");
 		} catch (error) {
-			this.logger.warn("Could not reveal the support bundle", error);
+			this.logger.error(
+				"Could not look up the support bundle workspace",
+				error,
+			);
+			return createLocalSupportBundle(ctx, "workspace_lookup_error", error);
 		}
-	}
-
-	private promptSupportBundlePath(): Thenable<vscode.Uri | undefined> {
-		const defaultName = `coder-support-${Math.floor(Date.now() / 1000)}.zip`;
-		return vscode.window.showSaveDialog({
-			defaultUri: vscode.Uri.file(path.join(os.homedir(), defaultName)),
-			filters: { "Zip files": ["zip"] },
-			title: "Save Support Bundle",
-		});
-	}
-
-	/** Modal disclosure of what a support bundle collects; the CLI's own prompt is suppressed. */
-	private async confirmSupportBundleCollection(): Promise<boolean> {
-		const detail = [
-			"A support bundle may contain sensitive information. It collects:",
-			"",
-			"\u2022 Deployment and workspace diagnostics",
-			"\u2022 Coder extension and connection logs from recent VS Code windows",
-			"\u2022 VS Code window logs, including remote connection events",
-			"\u2022 Remote SSH extension logs",
-			"\u2022 Locally recorded telemetry",
-			"\u2022 Coder extension settings",
-			"",
-			"Review the bundle before sharing it.",
-		].join("\n");
-		const choice = await vscode.window.showInformationMessage(
-			"Create a support bundle?",
-			{ modal: true, detail },
-			"Continue",
-		);
-		return choice === "Continue";
+		switch (resolved.status) {
+			case "selected":
+				return createSupportBundle(
+					{
+						workspaceId: resolved.workspaceId,
+						agentName: resolved.agentName,
+						remoteAuthority: resolved.remoteAuthority,
+						resolveCliEnv: () => this.resolveCliEnv(resolved.client),
+					},
+					ctx,
+				);
+			case "failed":
+				return createLocalSupportBundle(ctx, "workspace_fetch_error");
+			case "cancelled":
+				telemetry.abort("workspace_picker");
+				return undefined;
+			case "unavailable":
+				telemetry.abort("unavailable");
+				return undefined;
+		}
 	}
 
 	public async exportTelemetry(): Promise<void> {
