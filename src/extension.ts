@@ -442,7 +442,11 @@ async function doActivate(
 			}
 
 			if (msg.type === "ping" && msg.authority === currentAuthority) {
-				await duplicateWorkspaceIpc.sendPong(msg.id, vscode.env.sessionId);
+				await duplicateWorkspaceIpc.sendPong(
+					msg.id,
+					vscode.env.sessionId,
+					vscode.workspace,
+				);
 			}
 
 			if (
