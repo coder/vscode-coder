@@ -29,7 +29,6 @@ import {
 	createMockServiceContainer,
 	MockConfigurationProvider,
 	MockProgress,
-	MockTerminalOutputChannel,
 	MockUserInteraction,
 } from "../../mocks/testHelpers";
 
@@ -157,7 +156,6 @@ describe("WorkspaceStateMachine", () => {
 		// `vi.mock` factories hold the default implementations.
 		vi.resetAllMocks();
 		new MockConfigurationProvider();
-		MockTerminalOutputChannel.lastInstance = undefined;
 	});
 
 	describe("running workspace", () => {

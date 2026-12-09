@@ -36,9 +36,7 @@ const RequestMessageSchema = z.discriminatedUnion("type", [
 	DuplicateMessageSchema,
 ]);
 
-export type PingMessage = z.infer<typeof PingMessageSchema>;
 export type PongMessage = z.infer<typeof PongMessageSchema>;
-export type DuplicateMessage = z.infer<typeof DuplicateMessageSchema>;
 export type RequestMessage = z.infer<typeof RequestMessageSchema>;
 
 /**

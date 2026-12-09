@@ -126,7 +126,7 @@ const toggleCommand = (id: string, recursive = false): TreeCommand => ({
 });
 
 /** Whether the gesture adds to the selection rather than replacing it. */
-export function isSelectionModifier(
+function isSelectionModifier(
 	modifiers: TreeModifiers,
 	behavior: TreeCommandBehavior,
 ): boolean {

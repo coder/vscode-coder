@@ -7,7 +7,7 @@ import { WebSocketCloseCode } from "../websocket/codes";
 
 import type { UnidirectionalStream } from "../websocket/eventStreamConnection";
 
-export const AgentMetadataEventSchema = z.object({
+const AgentMetadataEventSchema = z.object({
 	result: z.object({
 		collected_at: z.string(),
 		age: z.number(),
@@ -23,7 +23,7 @@ export const AgentMetadataEventSchema = z.object({
 	}),
 });
 
-export const AgentMetadataEventSchemaArray = z.array(AgentMetadataEventSchema);
+const AgentMetadataEventSchemaArray = z.array(AgentMetadataEventSchema);
 
 export type AgentMetadataEvent = z.infer<typeof AgentMetadataEventSchema>;
 
@@ -117,7 +117,7 @@ export function formatEventLabel(metadataEvent: AgentMetadataEvent): string {
 	return getEventName(metadataEvent) + ": " + getEventValue(metadataEvent);
 }
 
-export function getEventName(metadataEvent: AgentMetadataEvent): string {
+function getEventName(metadataEvent: AgentMetadataEvent): string {
 	return metadataEvent.description.display_name.trim();
 }
 

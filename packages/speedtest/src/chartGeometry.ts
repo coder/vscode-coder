@@ -8,7 +8,7 @@ export interface ChartPoint {
 	label: string;
 }
 
-export const HIT_RADIUS_PX = 12;
+const HIT_RADIUS_PX = 12;
 
 /** Candidate x-axis tick step sizes in seconds (1s, 2s, 5s, ..., 30m, 1h). */
 const TICK_STEP_SECONDS = [

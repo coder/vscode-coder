@@ -2,7 +2,7 @@ import { queryOptions, skipToken } from "@tanstack/react-query";
 
 import type { WorkspacesState } from "@repo/shared";
 
-export const queryKeys = {
+const queryKeys = {
 	state: ["workspaces", "state"],
 } as const;
 

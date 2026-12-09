@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 
 /** Asset URIs for a webview's bundle. Use directly for custom HTML/CSP; otherwise call `getWebviewHtml`. */
-export function getWebviewAssetUris(
+function getWebviewAssetUris(
 	webview: vscode.Webview,
 	extensionUri: vscode.Uri,
 	webviewName: string,

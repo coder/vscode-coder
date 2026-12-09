@@ -14,7 +14,7 @@ import type { TelemetryReporter } from "../telemetry/reporter";
 import type { Span } from "../telemetry/span";
 
 export type WorkspacePromptAction = "start" | "update";
-export type WorkspaceUpdatePrompt = "parameters" | "confirmation" | "failure";
+type WorkspaceUpdatePrompt = "parameters" | "confirmation" | "failure";
 
 /**
  * Emits `workspace.state_transitioned` for a detected workspace transition.

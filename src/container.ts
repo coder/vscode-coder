@@ -185,10 +185,6 @@ export class ServiceContainer implements vscode.Disposable {
 		return this.contextManager;
 	}
 
-	getCliCredentialManager(): CliCredentialManager {
-		return this.cliCredentialManager;
-	}
-
 	getLoginCoordinator(): LoginCoordinator {
 		return this.loginCoordinator;
 	}

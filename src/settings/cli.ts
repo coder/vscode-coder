@@ -147,7 +147,7 @@ function isFlag(item: string, name: string): boolean {
 }
 
 /** True on platforms with an OS keyring the CLI supports (macOS, Windows). */
-export function isKeyringSupported(): boolean {
+function isKeyringSupported(): boolean {
 	const platform = os.platform();
 	return platform === "darwin" || platform === "win32";
 }
@@ -167,7 +167,7 @@ export function mayUseCliStore(
 }
 
 /** Below 2.39 the CLI keys keyring entries by host, so only HTTPS may use it. */
-export function shouldUseKeyring(
+function shouldUseKeyring(
 	configs: Pick<WorkspaceConfiguration, "get">,
 	featureSet: CliFeatureSet,
 	url: string,
