@@ -44,6 +44,19 @@
 
 ## [v1.18.4](https://github.com/coder/vscode-coder/releases/tag/v1.18.4) 2026-12-03
 
+### Security
+
+- Deployments can no longer set SSH options that run commands on your machine
+  or append lines to your files, such as `UserKnownHostsFile` or a `HostName`
+  with shell syntax, or repeat an option in another case to override your
+  `coder.sshConfig`
+  ([GHSA-cqv4-g425-g3vc](https://github.com/coder/vscode-coder/security/advisories/GHSA-cqv4-g425-g3vc)).
+- If a link that opens a workspace or dev container has an owner, workspace, or
+  agent name with characters Coder names can't contain, the link is rejected
+  before any prompt or request, so it can no longer send your session token to
+  another path on the deployment, such as another user's workspace app
+  ([GHSA-7mhv-q5fh-xhc4](https://github.com/coder/vscode-coder/security/advisories/GHSA-7mhv-q5fh-xhc4)).
+
 ### Added
 
 - The slow-connection warning tooltip links to the networking troubleshooting
@@ -74,9 +87,6 @@
   instead of Remote-SSH's `SSH` label.
 - When Remote-SSH's ssh does not read the Coder SSH config, a warning names the
   config files it read instead of showing a generic connection error.
-- If a link that opens a workspace or dev container has an owner, workspace, or
-  agent name with characters Coder names can't contain, the link is rejected
-  before any prompt or request.
 - To return to an app's terminal session or see its details, click its latest
   status in the Workspaces panel or press Enter on it.
 - In the workspace tree views, app statuses open on the workspace's owner and
