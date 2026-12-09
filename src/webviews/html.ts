@@ -1,24 +1,6 @@
 import { randomBytes } from "node:crypto";
 import * as vscode from "vscode";
 
-/** Asset URIs for a webview's bundle. Use directly for custom HTML/CSP; otherwise call `getWebviewHtml`. */
-function getWebviewAssetUris(
-	webview: vscode.Webview,
-	extensionUri: vscode.Uri,
-	webviewName: string,
-): { scriptUri: vscode.Uri; styleUri: vscode.Uri } {
-	const baseUri = vscode.Uri.joinPath(
-		extensionUri,
-		"dist",
-		"webviews",
-		webviewName,
-	);
-	return {
-		scriptUri: webview.asWebviewUri(vscode.Uri.joinPath(baseUri, "index.js")),
-		styleUri: webview.asWebviewUri(vscode.Uri.joinPath(baseUri, "index.css")),
-	};
-}
-
 /** Build the webview CSP. Pass `frameSrc` to allow embedding an iframe. */
 export function buildWebviewCsp(
 	webview: vscode.Webview,
@@ -78,6 +60,24 @@ export function getNonce(): string {
  */
 export function escapeHtml(s: string): string {
 	return s.replace(/[&<>"']/g, (ch) => HTML_ENTITIES[ch]);
+}
+
+/** Asset URIs for a webview's bundle in `dist/webviews/<webviewName>`. */
+function getWebviewAssetUris(
+	webview: vscode.Webview,
+	extensionUri: vscode.Uri,
+	webviewName: string,
+): { scriptUri: vscode.Uri; styleUri: vscode.Uri } {
+	const baseUri = vscode.Uri.joinPath(
+		extensionUri,
+		"dist",
+		"webviews",
+		webviewName,
+	);
+	return {
+		scriptUri: webview.asWebviewUri(vscode.Uri.joinPath(baseUri, "index.js")),
+		styleUri: webview.asWebviewUri(vscode.Uri.joinPath(baseUri, "index.css")),
+	};
 }
 
 const HTML_ENTITIES: Record<string, string> = {

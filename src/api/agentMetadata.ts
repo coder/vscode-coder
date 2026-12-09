@@ -117,10 +117,10 @@ export function formatEventLabel(metadataEvent: AgentMetadataEvent): string {
 	return getEventName(metadataEvent) + ": " + getEventValue(metadataEvent);
 }
 
-function getEventName(metadataEvent: AgentMetadataEvent): string {
-	return metadataEvent.description.display_name.trim();
-}
-
 export function getEventValue(metadataEvent: AgentMetadataEvent): string {
 	return metadataEvent.result.value.replace(/\n/g, "").trim();
+}
+
+function getEventName(metadataEvent: AgentMetadataEvent): string {
+	return metadataEvent.description.display_name.trim();
 }
