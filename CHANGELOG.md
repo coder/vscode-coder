@@ -5,19 +5,6 @@
      from published versions since it shows up in the VS Code extension changelog
      tab and is confusing to users. Add it back between releases if needed. -->
 
-## Unreleased
-
-### Changed
-
-- When a workspace is already open in another window, **Open Without Folder**
-  now uses the current window if it has no folder open, instead of opening
-  another window.
-- Opening a dev container that is already open in another window now offers
-  the same choices as opening a workspace.
-- Opening a folder that is already open in another window from an empty
-  window, such as the one VS Code opens for a dashboard link, now offers to
-  close the empty window instead of leaving it behind.
-
 ## [v1.18.5](https://github.com/coder/vscode-coder/releases/tag/v1.18.5) 2026-12-09
 
 ### Added
@@ -47,6 +34,14 @@
 - On Coder 2.36 and later, restarting an up-to-date workspace from the
   Workspaces panel queues the stop and start in one build, so another operation
   can't claim the workspace in between.
+- When a workspace is already open in another window, **Open Without Folder**
+  uses the current window if it has no folder open, instead of opening another
+  window.
+- Opening a dev container that is already open in another window offers the
+  same choices as opening a workspace.
+- Opening a folder that is already open in another window from an empty
+  window, such as the one VS Code opens for a dashboard link, offers to close
+  the empty window instead of leaving it behind.
 
 ### Fixed
 
