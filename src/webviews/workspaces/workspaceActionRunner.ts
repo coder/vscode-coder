@@ -208,15 +208,16 @@ export class WorkspaceActionRunner {
 	/**
 	 * Queues the stop, with the start behind it where the server supports
 	 * that, then reloads so the remote setup reconnects once it is running,
-	 * instead of this window losing its connection.
+	 * instead of this window losing its connection. An unpinned queued start
+	 * moves to the active version, so an outdated workspace starts after the
+	 * reload instead.
 	 */
 	private async restartConnected(
 		ctx: BuildContext,
 		workspace: Workspace,
 	): Promise<WorkspaceBuild> {
-		const { onSuccessBuild: queuesStart } = await this.serverFeatures(
-			ctx.signal,
-		);
+		const { onSuccessBuild } = await this.serverFeatures(ctx.signal);
+		const queuesStart = onSuccessBuild && !workspace.outdated;
 		const stop = await postBuild(
 			ctx.client,
 			workspace.id,
