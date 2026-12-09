@@ -5,39 +5,42 @@
      from published versions since it shows up in the VS Code extension changelog
      tab and is confusing to users. Add it back between releases if needed. -->
 
-## Unreleased
+## [v1.18.5](https://github.com/coder/vscode-coder/releases/tag/v1.18.5) 2026-12-09
 
 ### Added
 
-- Support bundles include the VS Code window log, which records the editor's
-  remote connection and reconnect attempts.
-- **Coder: Create Support Bundle** is available while signed out. When it can't
+- When VS Code gives up on the remote connection, the extension offers to
+  create a support bundle. If the deployment can't be reached, or the offer
+  closes unanswered, it offers again the next time you connect to the
+  workspace, for up to a day.
+- **Coder: Create Support Bundle** works while you're signed out. When it can't
   collect deployment diagnostics, it saves a local-only bundle of VS Code logs,
   telemetry, and settings instead.
-- When VS Code gives up on the remote connection, the extension offers to
-  create a support bundle, and offers it again after a reload for up to a day.
+- Support bundles include the VS Code window log, which records the editor's
+  remote connection and reconnect attempts.
 - Deployments can set `ForwardAgent` to `yes` or `no`, and `SetEnv` to plain
-  `NAME=value` pairs, in their SSH config options. The extension asks once per
-  deployment before applying `ForwardAgent yes`, unless you set `ForwardAgent`
-  in `coder.sshConfig`.
+  `NAME=value` pairs, in their SSH config options. Before the extension applies
+  a deployment's `ForwardAgent yes`, it asks once per deployment, unless you set
+  `ForwardAgent` in `coder.sshConfig`.
 
 ### Changed
 
-- Connecting fails when the deployment's SSH config options include one that
+- Connecting fails when your deployment's SSH config options include one that
   can run commands or override Coder's managed settings, such as
-  `ProxyCommand`, `Match` or `Include`, the same as `coder config-ssh`.
-- Restarting an up-to-date workspace from the Workspaces panel on Coder 2.36
-  and later queues the stop and start in one build, so another operation cannot
-  claim the workspace in between.
+  `ProxyCommand`, `Match`, or `Include`, the same as `coder config-ssh`.
+- Connections to the Coder deployment prefer the post-quantum hybrid key
+  exchange `X25519MLKEM768` when VS Code and the deployment support it, and
+  fall back to classical key exchange otherwise.
+- On Coder 2.36 and later, restarting an up-to-date workspace from the
+  Workspaces panel queues the stop and start in one build, so another operation
+  can't claim the workspace in between.
 
 ### Fixed
 
 - Support bundles include logs from Cursor Glass workspaces.
-- Connections to the Coder deployment prefer the post-quantum hybrid key
-  exchange `X25519MLKEM768` when VS Code and the deployment support it, and fall
-  back to classical key exchange otherwise.
-- When the deployment redirects to another URL, the extension reports the
-  redirect instead of mistaking it for a TLS client certificate error.
+- Errors that mention a host whose name contains a TLS alert name, such as a
+  redirect to `certificate_expired.example.com`, are no longer reported as
+  client certificate errors and no longer run `coder.tlsCertRefreshCommand`.
 
 ## [v1.18.4](https://github.com/coder/vscode-coder/releases/tag/v1.18.4) 2026-12-03
 
