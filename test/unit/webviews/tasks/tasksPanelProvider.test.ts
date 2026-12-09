@@ -789,14 +789,6 @@ describe("TasksPanelProvider", () => {
 	});
 
 	describe("public methods", () => {
-		it("showCreateForm sends notification", () => {
-			const h = createHarness();
-			h.panel.showCreateForm();
-			expect(h.messages()).toContainEqual({
-				type: TasksApi.showCreateForm.method,
-			});
-		});
-
 		it("refresh sends notification", () => {
 			const h = createHarness();
 			h.panel.refresh();

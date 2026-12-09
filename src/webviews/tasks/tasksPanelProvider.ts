@@ -107,10 +107,6 @@ export class TasksPanelProvider
 		private readonly logger: Logger,
 	) {}
 
-	public showCreateForm(): void {
-		notifyWebview(this.view?.webview, TasksApi.showCreateForm);
-	}
-
 	public refresh(): void {
 		this.cachedLogs = undefined;
 		notifyWebview(this.view?.webview, TasksApi.refresh);

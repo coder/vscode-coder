@@ -8,7 +8,6 @@ import { useEffect, useRef } from "react";
 import { useCollapsibleToggle } from "../hooks/useCollapsibleToggle";
 import { useScrollableHeight } from "../hooks/useScrollableHeight";
 import { useSelectedTask } from "../hooks/useSelectedTask";
-import { useTasksApi } from "../hooks/useTasksApi";
 
 import { CreateTaskSection } from "./CreateTaskSection";
 import { NoTemplateState } from "./NoTemplateState";
@@ -40,8 +39,9 @@ export function TasksPanel({
 	const { selectedTask, isLoadingDetails, selectTask, deselectTask } =
 		useSelectedTask(tasks);
 
-	const [createRef, createOpen, setCreateOpen] =
-		useCollapsibleToggle<CollapsibleElement>(initialCreateExpanded);
+	const [createRef, createOpen] = useCollapsibleToggle<CollapsibleElement>(
+		initialCreateExpanded,
+	);
 	const [historyRef, historyOpen] = useCollapsibleToggle<CollapsibleElement>(
 		initialHistoryExpanded,
 	);
@@ -50,11 +50,6 @@ export function TasksPanel({
 	const historyScrollRef = useRef<HTMLDivElement>(null);
 	useScrollableHeight(createRef, createScrollRef);
 	useScrollableHeight(historyRef, historyScrollRef);
-
-	const { onShowCreateForm } = useTasksApi();
-	useEffect(() => {
-		return onShowCreateForm(() => setCreateOpen(true));
-	}, [onShowCreateForm, setCreateOpen]);
 
 	useEffect(() => {
 		save({

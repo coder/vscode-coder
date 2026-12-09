@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
  */
 export function useCollapsibleToggle<T extends HTMLElement & { open: boolean }>(
 	initial: boolean,
-): [React.RefObject<T | null>, boolean, (v: boolean) => void] {
+): [React.RefObject<T | null>, boolean] {
 	const ref = useRef<T>(null);
 	const [open, setOpen] = useState(initial);
 
@@ -24,5 +24,5 @@ export function useCollapsibleToggle<T extends HTMLElement & { open: boolean }>(
 		return () => el.removeEventListener("vsc-collapsible-toggle", handleToggle);
 	}, []);
 
-	return [ref, open, setOpen];
+	return [ref, open];
 }
