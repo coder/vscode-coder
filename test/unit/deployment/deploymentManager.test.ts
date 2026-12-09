@@ -7,10 +7,10 @@ import { CrossOriginRedirectError } from "@/error/crossOriginRedirectError";
 import { MementoManager } from "@/storage/mementoManager";
 import { SecretsManager } from "@/storage/secretsManager";
 
+import { createMockServiceContainer } from "../../mocks/serviceContainer";
 import { createTestTelemetryService, TestSink } from "../../mocks/telemetry";
 import {
 	createMockLogger,
-	createMockServiceContainer,
 	createMockUser,
 	flush,
 	InMemoryMemento,

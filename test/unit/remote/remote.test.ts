@@ -27,12 +27,12 @@ import { PathResolver } from "@/storage/pathResolver";
 import { SecretsManager } from "@/storage/secretsManager";
 
 import { createTestCoderApi } from "../../mocks/coderApi";
+import { createMockServiceContainer } from "../../mocks/serviceContainer";
 import { createTestTelemetryService } from "../../mocks/telemetry";
 import {
 	createAxiosError,
 	createMockLogger,
 	createMockUser,
-	createMockServiceContainer,
 	flush,
 	getAxiosMockAdapter,
 	InMemoryMemento,

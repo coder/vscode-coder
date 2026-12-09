@@ -9,13 +9,13 @@ import {
 } from "@repo/mocks";
 
 import { createTestCoderApi } from "../../mocks/coderApi";
+import { createMockServiceContainer } from "../../mocks/serviceContainer";
 import {
 	createTestTelemetryService,
 	enableLocalTelemetry,
 	TestSink,
 } from "../../mocks/telemetry";
 import {
-	createMockServiceContainer,
 	MockConfigurationProvider,
 	MockContextManager,
 	MockEventStream,
