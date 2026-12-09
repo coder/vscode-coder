@@ -70,7 +70,8 @@ and the `disposables` array in `speedtestPanelFactory.ts` for usage.
    `packages/tasks/` (React). The `vite.config.ts` is one line.
 3. **Webview entry**: subscribe with `subscribeNotifications` (vanilla)
    or `useIpc` + the generated `apiHook` (React). Don't hand-roll
-   `window.addEventListener("message", ...)`.
+   `window.addEventListener("message", ...)`. To mount a React panel, call
+   `renderWebviewApp(<App />)` in `index.tsx`.
 4. **Extension panel**: register in `package.json` under
    `contributes.views` (sidebar) or via `vscode.window.createWebviewPanel`
    (editor tab), and wire the provider in `src/extension.ts`.
