@@ -202,12 +202,13 @@ describe("WorkspaceActionRunner", () => {
 	});
 
 	it.each([
-		["v2.36.0", { on_success: { transition: "start" } }, "restart"],
-		["v2.35.0", {}, "start"],
+		["v2.36.0", false, { on_success: { transition: "start" } }, "restart"],
+		["v2.36.0", true, {}, "start"],
+		["v2.35.0", false, {}, "start"],
 	] as const)(
-		"restarts the connected workspace on %s by queueing a stop, then reloading",
-		async (version, followUp, mode) => {
-			const latest = withStatus("running");
+		"restarts the connected workspace on %s (outdated: %s) by queueing a stop, then reloading",
+		async (version, outdated, followUp, mode) => {
+			const latest = withStatus("running", outdated);
 			const h = setup(latest, "Restart");
 			h.connected.workspace = latest;
 			h.client.getBuildInfo.mockResolvedValue({ version } as never);
