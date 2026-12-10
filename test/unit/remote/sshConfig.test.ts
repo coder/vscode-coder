@@ -4,6 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { SshConfigDirError } from "@/error/sshConfigDirError";
 import {
 	countSubstring,
 	getGitForWindowsSshConfigPath,
@@ -527,6 +528,24 @@ describe("persistence", () => {
 		);
 	});
 
+	it("wraps a failed write in SshConfigDirError, but not invalid values", async () => {
+		const cause = new Error("UNC host 'server' access is not allowed");
+		vi.spyOn(fsPromises, "mkdir").mockRejectedValueOnce(cause);
+		const error = await writeDeployment("Host initial").catch(
+			(e: unknown) => e,
+		);
+		expect(error).toBeInstanceOf(SshConfigDirError);
+		expect(error).toMatchObject({ cause });
+		expect((error as Error).message).toContain("security.allowedUNCHosts");
+
+		await expect(
+			writeDeployment("Host initial", {
+				...BASE_SSH_VALUES,
+				LogLevel: "ERROR\nProxyCommand x",
+			}),
+		).rejects.not.toBeInstanceOf(SshConfigDirError);
+	});
+
 	it("does not remove a preexisting exclusive temp path", async () => {
 		vi.spyOn(crypto, "randomUUID").mockReturnValue(
 			"00000000-0000-0000-0000-000000000000",
@@ -660,7 +679,7 @@ describe("managed config permissions", () => {
 
 		await expect(
 			updateManaged(acl, { ...existing, ...siblings }),
-		).rejects.toThrow(FAILURE);
+		).rejects.toMatchObject({ cause: FAILURE });
 
 		expect(acl.secure).not.toHaveBeenCalled();
 		expect(await fsPromises.readFile(MANAGED_SSH_FILE_PATH, "utf8")).toBe(

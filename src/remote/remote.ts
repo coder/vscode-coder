@@ -553,6 +553,11 @@ export class Remote {
 					title: "Proxy Log Directory",
 					getValue: () => this.pathResolver.getProxyLogPath(),
 				},
+				{
+					setting: "coder.sshConfigDirectory",
+					title: "SSH Config Directory",
+					getValue: () => this.pathResolver.getSshConfigDir(),
+				},
 				...SSH_PROXY_SETTINGS,
 			];
 			disposables.push(this.watchSettings(settingsToWatch));

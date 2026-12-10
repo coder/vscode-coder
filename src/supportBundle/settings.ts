@@ -30,6 +30,7 @@ const COLLECTED_SETTINGS: readonly string[] = [
 	"coder.proxyBypass",
 	"coder.proxyLogDirectory",
 	"coder.sshConfig",
+	"coder.sshConfigDirectory",
 	"coder.sshFlags",
 	"coder.telemetry.level",
 	"coder.telemetry.local",

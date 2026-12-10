@@ -12,6 +12,7 @@ import path from "node:path";
 
 import { renameWithRetry, tempFilePath } from "../common/fs";
 import { lowercase } from "../common/strings";
+import { SshConfigDirError } from "../error/sshConfigDirError";
 import { SSH_CONFIG_EXT } from "../storage/pathResolver";
 
 import type { Logger } from "../logging/logger";
@@ -487,8 +488,9 @@ export async function readSshConfig(filePath: string): Promise<string> {
 /**
  * Regenerate the whole per-deployment file; last writer wins.
  * @returns the written content.
- * @throws {Error} on invalid values or overrides, a `*.conf` entry that is
- * not a regular file, or a failed `stat`, write or rename.
+ * @throws {Error} on invalid values or overrides.
+ * @throws {SshConfigDirError} on a `*.conf` entry that is not a regular
+ * file, or a failed `stat`, write or rename.
  */
 export async function writeCoderSshConfig(
 	file: CoderSshConfigFile,
@@ -496,7 +498,11 @@ export async function writeCoderSshConfig(
 	logger: Logger,
 ): Promise<string> {
 	const raw = `${CODER_SSH_CONFIG_HEADER}\n\n${renderHostBlock(host)}`;
-	await writeSshConfig(file.path, raw, logger, file.permissions);
+	try {
+		await writeSshConfig(file.path, raw, logger, file.permissions);
+	} catch (error) {
+		throw new SshConfigDirError(path.dirname(file.path), error);
+	}
 	return raw;
 }
 

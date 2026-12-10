@@ -13,6 +13,13 @@
   workspaces on Windows again when `HOME` is set or the home folder is
   elsewhere, such as a network drive. The SSH config now has one path per
   `Include` line.
+- On Windows, connecting no longer fails when `%APPDATA%` is a network (UNC)
+  path. The generated SSH configs go to `%LOCALAPPDATA%` instead.
+
+### Added
+
+- `coder.sshConfigDirectory` and `CODER_SSH_CONFIG_DIR` choose where the
+  generated SSH configs are stored. A failed write offers to open the setting.
 
 ## [v1.18.5](https://github.com/coder/vscode-coder/releases/tag/v1.18.5) 2026-12-09
 
