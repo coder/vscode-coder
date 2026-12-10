@@ -30,9 +30,15 @@ describe("MemoryPressureTracker", () => {
 			states: ["normal", "high", "high", "high", "normal"],
 		},
 		{
-			name: "enters High on pressure and leaves once it calms",
-			samples: [s(40, 30), s(40, 12), s(40, 5), s(40, 5)],
-			states: ["high", "high", "high", "normal"],
+			name: "enters High when pressure holds for 2 of the last 3 samples, leaves once it calms",
+			samples: [s(40, 30), s(40, 25), s(40, 12), s(40, 5), s(40, 5)],
+			states: ["normal", "high", "high", "high", "normal"],
+		},
+		{
+			// A neighbour's reclaim burst on a shared host, at 1% usage.
+			name: "ignores a single pressure spike",
+			samples: [s(1, 0.2), s(1, 38), s(1, 5), s(1, 3)],
+			states: ["normal", "normal", "normal", "normal"],
 		},
 		{
 			name: "keeps a warning while calm samples arrive close together",
@@ -58,6 +64,7 @@ describe("MemoryPressureTracker", () => {
 
 	it("reports percent and trigger", () => {
 		const tracker = new MemoryPressureTracker();
+		tracker.update(s(40, 25), 80);
 		expect(tracker.update(s(40, 25), 80)).toMatchObject({
 			state: "high",
 			trigger: "pressure",
@@ -80,6 +87,7 @@ describe("MemoryPressureTracker", () => {
 	it("uses the host's PSI without a container", () => {
 		const tracker = new MemoryPressureTracker();
 		const host = { usedBytes: 10, totalBytes: 100, pressure: 30 };
+		tracker.update({ host }, 80);
 		expect(tracker.update({ host }, 80)).toMatchObject({
 			state: "high",
 			trigger: "pressure",

@@ -11,9 +11,13 @@ const PRESSURE_HIGH_PERCENT = 20;
 const PRESSURE_CALM_PERCENT = 10;
 /** Usage must drop this many points under the threshold to leave High. */
 const EXIT_GAP_PERCENT = 5;
-/** High usage needs this many of the last `USAGE_WINDOW` samples. */
-const USAGE_HITS = 2;
-const USAGE_WINDOW = 3;
+/**
+ * High usage or pressure needs this many of the last `WINDOW` samples, so a
+ * single burst (such as reclaim caused by a neighbour on the host) does not
+ * warn.
+ */
+const HITS = 2;
+const WINDOW = 3;
 /**
  * How long samples must stay calm to return to Normal. Time-based so polls
  * close together cannot clear a warning the user has not seen yet.
@@ -48,7 +52,8 @@ export type MemoryStatus = { readonly state: "unavailable" } | MemoryReading;
  */
 export class MemoryPressureTracker {
 	private status: MemoryStatus = { state: "unavailable" };
-	private recentHigh: boolean[] = [];
+	private recentUsage: boolean[] = [];
+	private recentPressure: boolean[] = [];
 	private calmSince: number | undefined;
 	private threshold: number | undefined;
 
@@ -69,13 +74,14 @@ export class MemoryPressureTracker {
 	): MemoryStatus {
 		const higher = sample && higherShare(sample);
 		if (!sample || !higher || higher.usage.totalBytes <= 0) {
-			this.recentHigh = [];
+			this.recentUsage = [];
+			this.recentPressure = [];
 			this.calmSince = undefined;
 			return { state: "unavailable" };
 		}
 		if (threshold !== this.threshold) {
 			this.threshold = threshold;
-			this.recentHigh = [];
+			this.recentUsage = [];
 		}
 
 		const percent = usagePercent(higher.usage);
@@ -91,9 +97,13 @@ export class MemoryPressureTracker {
 
 		// Unknown pressure counts as none.
 		const pressure = base.pressure ?? 0;
-		this.recentHigh = [...this.recentHigh, percent >= threshold].slice(
-			-USAGE_WINDOW,
+		this.recentUsage = [...this.recentUsage, percent >= threshold].slice(
+			-WINDOW,
 		);
+		this.recentPressure = [
+			...this.recentPressure,
+			pressure >= PRESSURE_HIGH_PERCENT,
+		].slice(-WINDOW);
 		const calm =
 			percent < threshold - EXIT_GAP_PERCENT &&
 			pressure < PRESSURE_CALM_PERCENT;
@@ -106,10 +116,10 @@ export class MemoryPressureTracker {
 				? { ...base, state: "normal" }
 				: { ...base, state: previous.state, trigger: previous.trigger };
 		}
-		if (this.recentHigh.filter(Boolean).length >= USAGE_HITS) {
+		if (this.recentUsage.filter(Boolean).length >= HITS) {
 			return { ...base, state: "high", trigger: "usage" };
 		}
-		if (pressure >= PRESSURE_HIGH_PERCENT) {
+		if (this.recentPressure.filter(Boolean).length >= HITS) {
 			return { ...base, state: "high", trigger: "pressure" };
 		}
 		return { ...base, state: "normal" };
