@@ -5,6 +5,15 @@
      from published versions since it shows up in the VS Code extension changelog
      tab and is confusing to users. Add it back between releases if needed. -->
 
+## Unreleased
+
+### Fixed
+
+- Editors that use an open source Remote - SSH extension find Coder
+  workspaces on Windows again when `HOME` is set or the home folder is
+  elsewhere, such as a network drive. The SSH config now has one path per
+  `Include` line.
+
 ## [v1.18.5](https://github.com/coder/vscode-coder/releases/tag/v1.18.5) 2026-12-09
 
 ### Added

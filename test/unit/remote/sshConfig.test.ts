@@ -85,7 +85,7 @@ function renderIncludeBlock(...dirs: string[]): string {
 	return `# --- START CODER INCLUDE CODER-REMOTE ---
 # Managed by the Coder extension for VS Code and its forks.
 # Moves back to the top on connect; override options via coder.sshConfig.
-Include ${dirs.map((dir) => `"${dir}/*.conf"`).join(" ")}
+${dirs.map((dir) => `Include "${dir}/*.conf"`).join("\n")}
 # --- END CODER INCLUDE CODER-REMOTE ---`;
 }
 

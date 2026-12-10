@@ -557,14 +557,15 @@ function mergeInclude(
 }
 
 function renderIncludeBlock(dir: string): string {
-	const patterns = includeArguments(dir).map(
-		(argument) => `"${escapeIncludePath(argument)}/*${SSH_CONFIG_EXT}"`,
+	// One path per line: open source Remote - SSH extensions read one per Include.
+	const includes = includeArguments(dir).map(
+		(argument) => `Include "${escapeIncludePath(argument)}/*${SSH_CONFIG_EXT}"`,
 	);
 	return [
 		INCLUDE_MARKERS.start,
 		"# Managed by the Coder extension for VS Code and its forks.",
 		"# Moves back to the top on connect; override options via coder.sshConfig.",
-		`Include ${patterns.join(" ")}`,
+		...includes,
 		INCLUDE_MARKERS.end,
 	].join("\n");
 }
