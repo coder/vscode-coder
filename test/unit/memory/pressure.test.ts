@@ -72,7 +72,6 @@ describe("MemoryPressureTracker", () => {
 		const container = { usedBytes: 10, totalBytes: 64, pressure: 1 };
 		expect(tracker.update({ host, container }, 80)).toMatchObject({
 			scope: "host",
-			usage: host,
 			percent: 90,
 			pressure: 1,
 		});

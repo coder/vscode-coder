@@ -46,14 +46,18 @@ function memory(
 	if (state === "unavailable") {
 		return { state };
 	}
-	const usage = { usedBytes: (percent / 100) * 16 * GiB, totalBytes: 16 * GiB };
 	return {
 		state,
 		percent,
 		trigger,
 		scope: "container",
-		usage,
-		sample: { host: usage, container: usage },
+		sample: {
+			host: { usedBytes: 8 * GiB, totalBytes: 32 * GiB },
+			container: {
+				usedBytes: (percent / 100) * 16 * GiB,
+				totalBytes: 16 * GiB,
+			},
+		},
 	};
 }
 
@@ -137,11 +141,30 @@ describe("AgentStatusBar", () => {
 				"RAM&nbsp;Usage:&nbsp;1.32/16&nbsp;GiB&nbsp;\\(8%\\)",
 				"",
 				"**Workspace usage**  ",
-				"Memory: 14.72/16 GiB (92% of the workspace limit)",
+				"Workspace limit: 14.72/16 GiB (92%)  ",
+				"Machine memory: 8/32 GiB (25%)",
 				"",
 				"$(warning) **Memory is running low.**  ",
 				"Processes may be killed soon.  ",
 				`[$(list-flat) Top processes](command:${TOP} "Open top. Its memory summary covers the whole machine.") · [$(debug-restart) Restart](command:coder.workspace.restart "Restart the workspace")`,
+			].join("\n"),
+		);
+	});
+
+	it("shows only machine memory without a workspace limit", () => {
+		const host = { usedBytes: 4 * GiB, totalBytes: 16 * GiB, pressure: 3 };
+		const { tooltip } = render(NONE, {
+			state: "normal",
+			percent: 25,
+			scope: "host",
+			pressure: 3,
+			sample: { host },
+		});
+		expect(tooltip).toBe(
+			[
+				"**Workspace usage**  ",
+				"Machine memory: 4/16 GiB (25%)  ",
+				"Pressure: 3% of time stalled",
 			].join("\n"),
 		);
 	});

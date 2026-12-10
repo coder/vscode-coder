@@ -1,4 +1,9 @@
-import type { MemorySample, MemoryScope, MemoryUsage } from "./usage";
+import {
+	usagePercent,
+	type MemorySample,
+	type MemoryScope,
+	type MemoryUsage,
+} from "./usage";
 
 /** PSI `some avg10` at or above this enters High. */
 const PRESSURE_HIGH_PERCENT = 20;
@@ -24,10 +29,8 @@ export type MemoryTrigger = "usage" | "pressure";
 export interface MemoryReading {
 	readonly state: Exclude<MemoryState, "unavailable">;
 	readonly sample: MemorySample;
-	/** The scope with the higher share used. */
+	/** The scope with the higher share used, which `percent` is of. */
 	readonly scope: MemoryScope;
-	readonly usage: MemoryUsage;
-	/** Usage in percent of `usage`'s total, rounded like `coder stat mem`. */
 	readonly percent: number;
 	/**
 	 * PSI of the container when there is one, else of the host. A shared
@@ -75,12 +78,10 @@ export class MemoryPressureTracker {
 			this.recentHigh = [];
 		}
 
-		const percent = Math.round(
-			(higher.usage.usedBytes / higher.usage.totalBytes) * 100,
-		);
+		const percent = usagePercent(higher.usage);
 		const base = {
 			sample,
-			...higher,
+			scope: higher.scope,
 			percent,
 			pressure: (sample.container ?? sample.host).pressure,
 		};

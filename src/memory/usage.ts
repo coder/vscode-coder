@@ -25,6 +25,11 @@ export type MemoryScope = keyof MemorySample;
  */
 export type MemoryUsageSource = () => Promise<MemorySample | undefined>;
 
+/** Percent of `usage`'s total used, rounded like `coder stat mem`. */
+export function usagePercent(usage: MemoryUsage): number {
+	return Math.round((usage.usedBytes / usage.totalBytes) * 100);
+}
+
 /** `6.12/16 GiB`, like the RAM line of `coder stat mem`. */
 export function formatUsage(usage: MemoryUsage): string {
 	const [unit, size] = usage.totalBytes >= GIB ? ["GiB", GIB] : ["MiB", MIB];
