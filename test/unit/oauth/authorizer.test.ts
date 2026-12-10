@@ -489,9 +489,10 @@ describe("OAuthAuthorizer", () => {
 			const { loginPromise, token } = await startLogin();
 			token.cancel();
 
-			await expect(loginPromise).rejects.toThrow(
-				"OAuth flow cancelled by user",
-			);
+			await expect(loginPromise).rejects.toMatchObject({
+				name: "AbortError",
+				message: "OAuth flow cancelled by user",
+			});
 		});
 
 		it("rejects immediately when already cancelled", async () => {
@@ -505,7 +506,10 @@ describe("OAuthAuthorizer", () => {
 					new MockProgress(),
 					new MockCancellationToken(true),
 				),
-			).rejects.toThrow("OAuth login cancelled by user");
+			).rejects.toMatchObject({
+				name: "AbortError",
+				message: "OAuth login cancelled by user",
+			});
 		});
 	});
 

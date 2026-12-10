@@ -84,7 +84,7 @@ export class OAuthAuthorizer implements vscode.Disposable {
 	): Promise<OAuthLoginResult> {
 		const reportProgress = (message?: string, increment?: number): void => {
 			if (cancellationToken.isCancellationRequested) {
-				throw new Error("OAuth login cancelled by user");
+				throw cancelled("OAuth login cancelled by user");
 			}
 			progress.report({ message, increment });
 		};
@@ -319,7 +319,7 @@ export class OAuthAuthorizer implements vscode.Disposable {
 				const cancellationListener = cancellationToken.onCancellationRequested(
 					() => {
 						cleanup();
-						reject(new Error("OAuth flow cancelled by user"));
+						reject(cancelled("OAuth flow cancelled by user"));
 					},
 				);
 
@@ -395,6 +395,11 @@ export class OAuthAuthorizer implements vscode.Disposable {
 			this.pendingAuthReject = null;
 		}
 	}
+}
+
+/** The user cancelled the flow; an AbortError, so callers stay quiet. */
+function cancelled(message: string): Error {
+	return Object.assign(new Error(message), { name: "AbortError" });
 }
 
 /**

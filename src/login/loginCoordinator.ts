@@ -6,6 +6,7 @@ import { CoderApi } from "../api/coderApi";
 import { usesClientCertificate } from "../api/httpAgent";
 import { HttpStatusCode } from "../api/httpStatusCode";
 import { openInBrowser, toSafeHost } from "../common/url";
+import { isAbortError } from "../error/abort";
 import { NotifiableError } from "../error/notifiableError";
 import { requireSupportedServerVersion } from "../featureSet";
 import { OAuthAuthorizer } from "../oauth/authorizer";
@@ -671,6 +672,10 @@ export class LoginCoordinator implements vscode.Disposable {
 				oauth: buildOAuthTokenData(tokenResponse, registration),
 			};
 		} catch (error) {
+			if (isAbortError(error)) {
+				this.logger.info("OAuth authentication cancelled");
+				return { success: false, reason: "user_dismissed" };
+			}
 			const title = "OAuth authentication failed";
 			this.logger.error(title, error);
 			if (error instanceof NotifiableError) {
