@@ -24,6 +24,7 @@ const CGROUP_V1_FILES = [
 ] as const;
 const CGROUP_V2_FILES = [
 	"memory.max",
+	"memory.high",
 	"memory.current",
 	"memory.stat",
 	"memory.pressure",
@@ -129,8 +130,10 @@ function batchPaths({ v2, v1 }: Cgroups): string[] {
 interface Limit {
 	readonly used: number;
 	readonly total: number;
-	/** Undefined for a cgroup v1 limit, which has no PSI of its own. */
-	readonly pressureFile: string | undefined;
+	/** PSI files from the process up to this level; empty for cgroup v1. */
+	readonly pressureFiles: readonly string[];
+	/** The total is `memory.high`, which throttles instead of killing. */
+	readonly throttles: boolean;
 }
 
 /**
@@ -139,13 +142,17 @@ interface Limit {
  * host (as `free` and `top` report it), and usage minus the file LRU lists
  * and reclaimable slab in a cgroup. The container is the limited cgroup level
  * with the highest share used, since it crosses any percent threshold first.
+ * A level's limit is the lower of `memory.high` and `memory.max`. Pressure is
+ * the highest PSI from the process up to that level, since a parent's PSI
+ * averages a stalled child with its other busy CPUs.
  *
  * Follows clistat's `cgroupV2Statter.memory` (usage at the limit owner, else
  * the nearest cgroup with usage files), `cgroupV1Statter.memory` and
  * `Statter.HostMemory`, except:
  * - clistat subtracts only `inactive_file`, mixing `memory.current` with
  *   `memory.stat`.
- * - clistat picks the level with the least room left in bytes.
+ * - clistat picks the level with the least room left in bytes and ignores
+ *   `memory.high`.
  * - With no limit it leaves the container out; clistat reports the cgroup's
  *   own usage with no total.
  * - It reads PSI, except for a cgroup v1 limit, which has none of its own.
@@ -162,10 +169,11 @@ function parseMemorySample(
 	}
 	const container =
 		cgroupV2Limit(file, cgroups.v2) ?? cgroupV1Limit(file, cgroups.v1);
-	const usage = ({ used, total, pressureFile }: Limit): MemoryUsage => ({
-		usedBytes: used,
-		totalBytes: total,
-		pressure: pressureFile ? parsePressure(file(pressureFile)) : undefined,
+	const usage = (limit: Limit): MemoryUsage => ({
+		usedBytes: limit.used,
+		totalBytes: limit.total,
+		pressure: highestPressure(file, limit.pressureFiles),
+		throttles: limit.throttles || undefined,
 	});
 	return {
 		host: usage(host),
@@ -182,8 +190,20 @@ function hostLimit(meminfo: string): Limit | undefined {
 	return {
 		used: Math.max(total - available, 0),
 		total,
-		pressureFile: HOST_PRESSURE,
+		pressureFiles: [HOST_PRESSURE],
+		throttles: false,
 	};
+}
+
+/** Undefined when none of the files has a readable PSI. */
+function highestPressure(
+	file: Files,
+	paths: readonly string[],
+): number | undefined {
+	const values = paths
+		.map((path) => parsePressure(file(path)))
+		.filter((v) => v !== undefined);
+	return values.length > 0 ? Math.max(...values) : undefined;
 }
 
 /** A cgroup level's own limit and usage, either undefined when unreadable. */
@@ -191,6 +211,7 @@ interface Level {
 	readonly total: number | undefined;
 	readonly used: number | undefined;
 	readonly pressureFile: string | undefined;
+	readonly throttles: boolean;
 }
 
 /**
@@ -203,14 +224,17 @@ interface Level {
 function highestShare(levels: readonly Level[]): Limit | undefined {
 	const nearestUsed = levels.find((l) => l.used !== undefined)?.used;
 	let best: Limit | undefined;
-	for (const { total, used = nearestUsed, pressureFile } of levels) {
+	levels.forEach(({ total, used = nearestUsed, throttles }, i) => {
 		if (!total || used === undefined) {
-			continue;
+			return;
 		}
 		if (!best || used / total > best.used / best.total) {
-			best = { used, total, pressureFile };
+			const pressureFiles = levels
+				.slice(0, i + 1)
+				.flatMap((l) => (l.pressureFile ? [l.pressureFile] : []));
+			best = { used, total, pressureFiles, throttles };
 		}
-	}
+	});
 	return best;
 }
 
@@ -219,15 +243,21 @@ function cgroupV2Limit(
 	dirs: readonly string[],
 ): Limit | undefined {
 	return highestShare(
-		dirs.map((dir) => ({
+		dirs.map((dir) => {
 			// `max`, meaning no limit, does not parse as a number.
-			total: parseNumber(file(`${dir}/memory.max`)),
-			used: cgroupV2Used(
-				file(`${dir}/memory.current`),
-				file(`${dir}/memory.stat`),
-			),
-			pressureFile: `${dir}/memory.pressure`,
-		})),
+			const max = parseNumber(file(`${dir}/memory.max`));
+			const high = parseNumber(file(`${dir}/memory.high`));
+			const throttles = high !== undefined && (max === undefined || high < max);
+			return {
+				total: throttles ? high : max,
+				used: cgroupV2Used(
+					file(`${dir}/memory.current`),
+					file(`${dir}/memory.stat`),
+				),
+				pressureFile: `${dir}/memory.pressure`,
+				throttles,
+			};
+		}),
 	);
 }
 
@@ -271,6 +301,7 @@ function cgroupV1Limit(
 			CGROUP_V1_RECLAIMABLE,
 		),
 		pressureFile: undefined,
+		throttles: false,
 	}));
 	const hierarchical = parseKeyedValue(
 		file(`${nearest}/memory.stat`),
@@ -283,6 +314,7 @@ function cgroupV1Limit(
 			total: cgroupV1Total(hierarchical),
 			used: undefined,
 			pressureFile: undefined,
+			throttles: false,
 		},
 	]);
 }

@@ -151,6 +151,25 @@ describe("AgentStatusBar", () => {
 		);
 	});
 
+	it("names a memory.high limit and says it slows the workspace down", () => {
+		const container = {
+			usedBytes: 9 * GiB,
+			totalBytes: 10 * GiB,
+			throttles: true,
+		};
+		const { tooltip } = render(NONE, {
+			state: "high",
+			percent: 90,
+			scope: "container",
+			trigger: "usage",
+			sample: { host: { usedBytes: 8 * GiB, totalBytes: 32 * GiB }, container },
+		});
+		expect(tooltip).toContain("Workspace throttle limit: 9/10 GiB (90%)");
+		expect(tooltip).toContain(
+			"The workspace slows down as it nears its throttle limit.",
+		);
+	});
+
 	it("shows only machine memory without a workspace limit", () => {
 		const host = { usedBytes: 4 * GiB, totalBytes: 16 * GiB, pressure: 3 };
 		const { tooltip } = render(NONE, {

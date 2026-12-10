@@ -141,7 +141,10 @@ function renderTooltip(
 		`  \n${label}: ${formatUsage(usage)} (${usagePercent(usage)}%)`;
 	md.appendMarkdown("**Workspace usage**");
 	if (container) {
-		md.appendMarkdown(line("Workspace limit", container));
+		const label = container.throttles
+			? "Workspace throttle limit"
+			: "Workspace limit";
+		md.appendMarkdown(line(label, container));
 	}
 	md.appendMarkdown(line("Machine memory", host));
 	if (memory.pressure !== undefined) {
@@ -159,8 +162,11 @@ function renderTooltip(
 function memoryWarningSentence(memory: MemoryStatus): string | undefined {
 	switch (memory.state) {
 		case "high":
-			return memory.trigger === "pressure"
-				? "$(warning) **Memory pressure is high.**  \nProcesses are waiting for memory. The cause can be outside this workspace."
+			if (memory.trigger === "pressure") {
+				return "$(warning) **Memory pressure is high.**  \nProcesses are waiting for memory. The cause can be outside this workspace.";
+			}
+			return memory.scope === "container" && memory.sample.container?.throttles
+				? "$(warning) **Memory is running low.**  \nThe workspace slows down as it nears its throttle limit."
 				: "$(warning) **Memory is running low.**  \nProcesses may be killed soon.";
 		case "normal":
 		case "unavailable":

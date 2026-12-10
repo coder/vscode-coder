@@ -7,6 +7,8 @@ export interface MemoryUsage {
 	readonly totalBytes: number;
 	/** PSI `some avg10` in percent; undefined when it is not known. */
 	readonly pressure?: number;
+	/** The total is a `memory.high` limit, which slows processes instead of killing them. */
+	readonly throttles?: boolean;
 }
 
 /** Memory of the machine and, when one is set, of the tightest cgroup limit. */

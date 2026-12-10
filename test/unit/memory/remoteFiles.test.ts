@@ -124,6 +124,45 @@ describe("createRemoteFileUsage", () => {
 			},
 		},
 		{
+			name: "cgroup v2 memory.high below memory.max is the limit, and throttles",
+			files: {
+				"/proc/self/cgroup": "0::/\n",
+				"/sys/fs/cgroup/memory.max": String(8 * GiB),
+				"/sys/fs/cgroup/memory.high": String(2 * GiB),
+				"/sys/fs/cgroup/memory.stat": `anon ${GiB}\nkernel 0`,
+			},
+			expected: {
+				host: HOST,
+				container: {
+					usedBytes: GiB,
+					totalBytes: 2 * GiB,
+					pressure: undefined,
+					throttles: true,
+				},
+			},
+		},
+		{
+			// Measured on a Docker workspace: a stalled child read 80% while the
+			// root it sits under, with other busy CPUs, read 13.7%.
+			name: "cgroup v2: pressure is the highest PSI from the process up to the chosen level",
+			files: {
+				"/proc/self/cgroup": "0::/app\n",
+				"/sys/fs/cgroup/app/memory.max": String(16 * GiB),
+				"/sys/fs/cgroup/app/memory.stat": `anon ${GiB}\nkernel 0`,
+				"/sys/fs/cgroup/app/memory.pressure":
+					"some avg10=79.76 avg60=0 avg300=0 total=1\n",
+				"/sys/fs/cgroup/memory.max": String(8 * GiB),
+				"/sys/fs/cgroup/memory.stat": `anon ${4 * GiB}\nkernel 0`,
+				"/sys/fs/cgroup/memory.pressure":
+					"some avg10=13.66 avg60=0 avg300=0 total=1\n",
+				"/proc/pressure/memory": PSI,
+			},
+			expected: {
+				host: { ...HOST, pressure: 25.5 },
+				container: { usedBytes: 4 * GiB, totalBytes: 8 * GiB, pressure: 79.76 },
+			},
+		},
+		{
 			name: "cgroup v2 limit above host memory (overcommit): both are reported",
 			files: {
 				"/proc/self/cgroup": "0::/\n",
