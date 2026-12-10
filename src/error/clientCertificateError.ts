@@ -180,7 +180,7 @@ export class ClientCertificateError extends CertificateError {
 	private constructor(
 		public override readonly cause: Error,
 		public readonly alertCode: CLIENT_CERT_ALERT,
-		public readonly detail: string,
+		detail: string,
 		public readonly isRefreshable: boolean,
 	) {
 		super(detail);

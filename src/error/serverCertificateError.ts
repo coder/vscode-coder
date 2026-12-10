@@ -43,7 +43,7 @@ export class ServerCertificateError extends CertificateError {
 		this.name = "ServerCertificateError";
 	}
 
-	get detail(): string {
+	override get detail(): string {
 		return this.x509Err;
 	}
 

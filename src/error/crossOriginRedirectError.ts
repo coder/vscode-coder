@@ -1,9 +1,9 @@
 import * as vscode from "vscode";
 
-import { vscodeProposed } from "../vscode/proposed";
+import { NotifiableError } from "./notifiableError";
 
 /** A redirect to another origin that was refused. */
-export class CrossOriginRedirectError extends Error {
+export class CrossOriginRedirectError extends NotifiableError {
 	/** Where the user can sign in instead, for http(s) targets. */
 	readonly targetOrigin: string | undefined;
 
@@ -28,11 +28,14 @@ export class CrossOriginRedirectError extends Error {
 		return undefined;
 	}
 
-	async showNotification(title: string, { modal = true } = {}): Promise<void> {
+	async showNotification(
+		title?: string,
+		options?: { modal?: boolean },
+	): Promise<void> {
 		const signIn = this.targetOrigin && `Sign In to ${this.targetOrigin}`;
-		const action = await vscodeProposed.window.showErrorMessage(
-			modal ? title : `${title}: ${this.message}`,
-			{ detail: this.message, modal, useCustom: modal },
+		const action = await this.showErrorMessage(
+			title,
+			options,
 			...(signIn ? [signIn] : []),
 		);
 		if (signIn && action === signIn) {
