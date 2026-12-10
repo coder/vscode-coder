@@ -135,13 +135,15 @@ function renderTooltip(
 	if (md.value) {
 		md.appendMarkdown("\n\n");
 	}
+	const of =
+		memory.scope === "container"
+			? "of the workspace limit"
+			: "of machine memory";
 	md.appendMarkdown(
-		`**Workspace usage**  \nMemory: ${formatUsage(memory.sample)} (${memory.percent}%)`,
+		`**Workspace usage**  \nMemory: ${formatUsage(memory.usage)} (${memory.percent}% ${of})`,
 	);
-	if (memory.sample.pressure !== undefined) {
-		md.appendMarkdown(
-			`  \nPressure: ${memory.sample.pressure}% of time stalled`,
-		);
+	if (memory.pressure !== undefined) {
+		md.appendMarkdown(`  \nPressure: ${memory.pressure}% of time stalled`);
 	}
 	const warning = memoryWarningSentence(memory);
 	if (warning) {

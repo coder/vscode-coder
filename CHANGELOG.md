@@ -10,8 +10,9 @@
 ### Added
 
 - The agent status bar item warns before a workspace runs out of memory. It
-  turns yellow at `coder.memoryMonitor.warningThreshold` (80% of the memory
-  limit by default) or when memory pressure slows the workspace. Click it to
+  turns yellow at `coder.memoryMonitor.warningThreshold` (80% by default) of
+  the workspace memory limit or the machine's memory, whichever is fuller, or
+  when memory pressure slows the workspace. Click it to
   open `top`, or restart the workspace from its tooltip.
 - **Coder: Show Top Processes** and **Coder: Restart Workspace** for the
   connected workspace.

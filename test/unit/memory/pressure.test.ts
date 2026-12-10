@@ -4,9 +4,12 @@ import { MemoryPressureTracker } from "@/memory/pressure";
 
 import type { MemorySample } from "@/memory/usage";
 
-/** `percent` used; `p` is PSI. */
+/** `percent` of the container used; `p` is its PSI. */
 function s(percent: number, p?: number): MemorySample {
-	return { usedBytes: percent, totalBytes: 100, pressure: p, source: "cgroup" };
+	return {
+		host: { usedBytes: 10, totalBytes: 100, pressure: 0 },
+		container: { usedBytes: percent, totalBytes: 100, pressure: p },
+	};
 }
 
 describe("MemoryPressureTracker", () => {
@@ -59,6 +62,30 @@ describe("MemoryPressureTracker", () => {
 			state: "high",
 			trigger: "pressure",
 			percent: 40,
+			scope: "container",
+		});
+	});
+
+	it("reads the scope with the higher share, and the container's PSI when there is one", () => {
+		const tracker = new MemoryPressureTracker();
+		const host = { usedBytes: 90, totalBytes: 100, pressure: 50 };
+		const container = { usedBytes: 10, totalBytes: 64, pressure: 1 };
+		expect(tracker.update({ host, container }, 80)).toMatchObject({
+			scope: "host",
+			usage: host,
+			percent: 90,
+			pressure: 1,
+		});
+	});
+
+	it("uses the host's PSI without a container", () => {
+		const tracker = new MemoryPressureTracker();
+		const host = { usedBytes: 10, totalBytes: 100, pressure: 30 };
+		expect(tracker.update({ host }, 80)).toMatchObject({
+			state: "high",
+			trigger: "pressure",
+			scope: "host",
+			pressure: 30,
 		});
 	});
 });

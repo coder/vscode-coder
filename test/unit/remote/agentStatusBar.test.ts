@@ -46,15 +46,14 @@ function memory(
 	if (state === "unavailable") {
 		return { state };
 	}
+	const usage = { usedBytes: (percent / 100) * 16 * GiB, totalBytes: 16 * GiB };
 	return {
 		state,
 		percent,
 		trigger,
-		sample: {
-			usedBytes: (percent / 100) * 16 * GiB,
-			totalBytes: 16 * GiB,
-			source: "host",
-		},
+		scope: "container",
+		usage,
+		sample: { host: usage, container: usage },
 	};
 }
 
@@ -138,7 +137,7 @@ describe("AgentStatusBar", () => {
 				"RAM&nbsp;Usage:&nbsp;1.32/16&nbsp;GiB&nbsp;\\(8%\\)",
 				"",
 				"**Workspace usage**  ",
-				"Memory: 14.72/16 GiB (92%)",
+				"Memory: 14.72/16 GiB (92% of the workspace limit)",
 				"",
 				"$(warning) **Memory is running low.**  ",
 				"Processes may be killed soon.  ",

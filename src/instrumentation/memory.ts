@@ -10,13 +10,13 @@ export class MemoryTelemetry {
 		const properties: Record<string, string> = { from, to: status.state };
 		const measurements: Record<string, number> = {};
 		if (status.state !== "unavailable") {
-			properties.source = status.sample.source;
+			properties.scope = status.scope;
 			measurements.usage_percent = status.percent;
 			if (status.trigger) {
 				properties.trigger = status.trigger;
 			}
-			if (status.sample.pressure !== undefined) {
-				measurements.pressure_percent = status.sample.pressure;
+			if (status.pressure !== undefined) {
+				measurements.pressure_percent = status.pressure;
 			}
 		}
 		this.telemetry.log("memory.state_transitioned", properties, measurements);

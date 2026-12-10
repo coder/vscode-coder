@@ -602,6 +602,6 @@ Emitted by `MemoryTelemetry` when the polled workspace memory changes state.
 | -------------------------------- | ---------------------------------------------- |
 | `from`, `to`                     | `unavailable`, `normal`, `high`                |
 | `trigger`                        | `usage`, `pressure` (for `high`)               |
-| `source`                         | `cgroup`, `host` (what bounds the memory)      |
-| `usage_percent` (measurement)    | memory used, in percent of the limit           |
+| `scope`                          | `container`, `host` (the higher share used)    |
+| `usage_percent` (measurement)    | memory used, in percent of that scope's total  |
 | `pressure_percent` (measurement) | PSI `some avg10`; omitted when it is not known |
