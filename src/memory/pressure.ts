@@ -1,4 +1,4 @@
-import type { MemorySample } from "./usage";
+import type { MemorySample, MemoryScope, MemoryUsage } from "./usage";
 
 /** PSI `some avg10` at or above this enters High. */
 const PRESSURE_HIGH_PERCENT = 20;
@@ -24,8 +24,16 @@ export type MemoryTrigger = "usage" | "pressure";
 export interface MemoryReading {
 	readonly state: Exclude<MemoryState, "unavailable">;
 	readonly sample: MemorySample;
-	/** Usage in percent of the limit, rounded like `coder stat mem`. */
+	/** The scope with the higher share used. */
+	readonly scope: MemoryScope;
+	readonly usage: MemoryUsage;
+	/** Usage in percent of `usage`'s total, rounded like `coder stat mem`. */
 	readonly percent: number;
+	/**
+	 * PSI of the container when there is one, else of the host. A shared
+	 * host's PSI mostly reflects other tenants.
+	 */
+	readonly pressure?: number;
 	readonly trigger?: MemoryTrigger;
 }
 
@@ -56,7 +64,8 @@ export class MemoryPressureTracker {
 		sample: MemorySample | undefined,
 		threshold: number,
 	): MemoryStatus {
-		if (!sample || sample.totalBytes <= 0) {
+		const higher = sample && higherShare(sample);
+		if (!sample || !higher || higher.usage.totalBytes <= 0) {
 			this.recentHigh = [];
 			this.calmSince = undefined;
 			return { state: "unavailable" };
@@ -66,14 +75,21 @@ export class MemoryPressureTracker {
 			this.recentHigh = [];
 		}
 
-		const percent = Math.round((sample.usedBytes / sample.totalBytes) * 100);
-		const base = { sample, percent };
+		const percent = Math.round(
+			(higher.usage.usedBytes / higher.usage.totalBytes) * 100,
+		);
+		const base = {
+			sample,
+			...higher,
+			percent,
+			pressure: (sample.container ?? sample.host).pressure,
+		};
 		if (threshold <= 0) {
 			return { ...base, state: "normal" };
 		}
 
 		// Unknown pressure counts as none.
-		const pressure = sample.pressure ?? 0;
+		const pressure = base.pressure ?? 0;
 		this.recentHigh = [...this.recentHigh, percent >= threshold].slice(
 			-USAGE_WINDOW,
 		);
@@ -97,6 +113,19 @@ export class MemoryPressureTracker {
 		}
 		return { ...base, state: "normal" };
 	}
+}
+
+/** The container wins a tie. */
+function higherShare({ host, container }: MemorySample): {
+	scope: MemoryScope;
+	usage: MemoryUsage;
+} {
+	const share = (u: MemoryUsage) =>
+		u.totalBytes > 0 ? u.usedBytes / u.totalBytes : -1;
+	if (container && share(container) >= share(host)) {
+		return { scope: "container", usage: container };
+	}
+	return { scope: "host", usage: host };
 }
 
 export function isWarning(

@@ -13,9 +13,7 @@ import type { MemoryStatus } from "@/memory/pressure";
 import type { MemorySample } from "@/memory/usage";
 
 const sample = (percent: number): MemorySample => ({
-	usedBytes: percent,
-	totalBytes: 100,
-	source: "host",
+	host: { usedBytes: percent, totalBytes: 100 },
 });
 
 describe("MemoryMonitor", () => {
@@ -66,8 +64,8 @@ describe("MemoryMonitor", () => {
 		expect(
 			sink.eventsNamed("memory.state_transitioned").map((e) => e.properties),
 		).toEqual([
-			{ from: "unavailable", to: "normal", source: "host" },
-			{ from: "normal", to: "high", source: "host", trigger: "usage" },
+			{ from: "unavailable", to: "normal", scope: "host" },
+			{ from: "normal", to: "high", scope: "host", trigger: "usage" },
 		]);
 	});
 

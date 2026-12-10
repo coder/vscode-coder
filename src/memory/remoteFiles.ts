@@ -7,7 +7,7 @@ import * as vscode from "vscode";
 
 import { vscodeProposed } from "../vscode/proposed";
 
-import type { MemorySample, MemoryUsageSource } from "./usage";
+import type { MemorySample, MemoryUsage, MemoryUsageSource } from "./usage";
 
 // Docker writes 2^63 - 1 rounded to a page for "no limit"; anything this
 // large cannot be a real limit, and Number cannot represent it exactly.
@@ -31,9 +31,16 @@ const CGROUP_V2_FILES = [
 /**
  * Sums the keys that make up `memory.current` from one `memory.stat` read,
  * since mixing in the exact `memory.current` jumps by gigabytes during fast
- * I/O while `memory.stat` lags.
+ * I/O while `memory.stat` lags. `hugetlb` shows up only when cgroup2 is
+ * mounted with `memory_hugetlb_accounting`, which charges it to the limit.
  */
-const CGROUP_V2_CHARGED = ["anon", "file", "kernel", "sock"] as const;
+const CGROUP_V2_CHARGED = [
+	"anon",
+	"file",
+	"kernel",
+	"sock",
+	"hugetlb",
+] as const;
 /**
  * `memory.stat` keys the kernel reclaims before an OOM kill: the file LRU
  * lists and reclaimable slab. tmpfs and shared memory sit on the anon lists,
@@ -127,20 +134,20 @@ interface Limit {
 }
 
 /**
- * Used is memory the kernel cannot reclaim without killing or swapping:
- * `MemTotal - MemAvailable` on the host (as `free` and `top` report it), and usage
- * minus the file LRU lists and reclaimable slab in a cgroup. Each cgroup
- * limit and the host is a candidate; the one with the least room left is hit
- * first. Ties go to the nearest cgroup.
+ * Used is all memory charged except page cache and reclaimable slab, which
+ * the kernel reclaims before an OOM kill: `MemTotal - MemAvailable` on the
+ * host (as `free` and `top` report it), and usage minus the file LRU lists
+ * and reclaimable slab in a cgroup. The container is the limited cgroup level
+ * with the highest share used, since it crosses any percent threshold first.
  *
  * Follows clistat's `cgroupV2Statter.memory` (usage at the limit owner, else
  * the nearest cgroup with usage files), `cgroupV1Statter.memory` and
  * `Statter.HostMemory`, except:
  * - clistat subtracts only `inactive_file`, mixing `memory.current` with
  *   `memory.stat`.
- * - The host is always a candidate, with no `IsContainerized` check, so no
- *   limit or one above host memory reports the host; clistat reports the
- *   cgroup's own usage with no total.
+ * - clistat picks the level with the least room left in bytes.
+ * - With no limit it leaves the container out; clistat reports the cgroup's
+ *   own usage with no total.
  * - It reads PSI, except for a cgroup v1 limit, which has none of its own.
  * - It finds cgroups through `/proc/self/mountinfo` and reads cgroup v1 at
  *   every level, like v2; clistat reads fixed paths.
@@ -149,25 +156,21 @@ function parseMemorySample(
 	file: Files,
 	cgroups: Cgroups,
 ): MemorySample | undefined {
-	const cgroup =
-		cgroupV2Limit(file, cgroups.v2) ?? cgroupV1Limit(file, cgroups.v1);
 	const host = hostLimit(file(MEMINFO) ?? "");
-	const limit = cgroup && (!host || room(cgroup) <= room(host)) ? cgroup : host;
-	if (!limit) {
+	if (!host) {
 		return undefined;
 	}
+	const container =
+		cgroupV2Limit(file, cgroups.v2) ?? cgroupV1Limit(file, cgroups.v1);
+	const usage = ({ used, total, pressureFile }: Limit): MemoryUsage => ({
+		usedBytes: used,
+		totalBytes: total,
+		pressure: pressureFile ? parsePressure(file(pressureFile)) : undefined,
+	});
 	return {
-		usedBytes: limit.used,
-		totalBytes: limit.total,
-		pressure: limit.pressureFile
-			? parsePressure(file(limit.pressureFile))
-			: undefined,
-		source: limit === cgroup ? "cgroup" : "host",
+		host: usage(host),
+		container: container && usage(container),
 	};
-}
-
-function room(limit: Limit): number {
-	return limit.total - limit.used;
 }
 
 function hostLimit(meminfo: string): Limit | undefined {
@@ -192,18 +195,19 @@ interface Level {
 
 /**
  * Every limit from the process up to the root applies; the one with the
- * least room left is hit first. Ties go to the nearest level. Usage at the
- * limit owner counts sibling cgroups under it; like clistat, a level without
- * usage files falls back to the nearest level that has them.
+ * highest share used crosses a percent threshold first. Ties go to the
+ * nearest level. Usage at the limit owner counts sibling cgroups under it;
+ * like clistat, a level without usage files falls back to the nearest level
+ * that has them.
  */
-function leastRoom(levels: readonly Level[]): Limit | undefined {
+function highestShare(levels: readonly Level[]): Limit | undefined {
 	const nearestUsed = levels.find((l) => l.used !== undefined)?.used;
 	let best: Limit | undefined;
 	for (const { total, used = nearestUsed, pressureFile } of levels) {
-		if (total === undefined || used === undefined) {
+		if (!total || used === undefined) {
 			continue;
 		}
-		if (!best || total - used < room(best)) {
+		if (!best || used / total > best.used / best.total) {
 			best = { used, total, pressureFile };
 		}
 	}
@@ -214,7 +218,7 @@ function cgroupV2Limit(
 	file: Files,
 	dirs: readonly string[],
 ): Limit | undefined {
-	return leastRoom(
+	return highestShare(
 		dirs.map((dir) => ({
 			// `max`, meaning no limit, does not parse as a number.
 			total: parseNumber(file(`${dir}/memory.max`)),
@@ -273,7 +277,7 @@ function cgroupV1Limit(
 		"hierarchical_memory_limit",
 	);
 	// Last, so a visible owner of the same limit wins the tie.
-	return leastRoom([
+	return highestShare([
 		...levels,
 		{
 			total: cgroupV1Total(hierarchical),
