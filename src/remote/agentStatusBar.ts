@@ -10,7 +10,7 @@ import {
 	type MemoryState,
 	type MemoryStatus,
 } from "../memory/pressure";
-import { formatUsage } from "../memory/usage";
+import { formatUsage, usagePercent, type MemoryUsage } from "../memory/usage";
 
 const SHOW_TOP_PROCESSES_COMMAND = "coder.workspace.showTopProcesses";
 const RESTART_COMMAND = "coder.workspace.restart";
@@ -135,13 +135,15 @@ function renderTooltip(
 	if (md.value) {
 		md.appendMarkdown("\n\n");
 	}
-	const of =
-		memory.scope === "container"
-			? "of the workspace limit"
-			: "of machine memory";
-	md.appendMarkdown(
-		`**Workspace usage**  \nMemory: ${formatUsage(memory.usage)} (${memory.percent}% ${of})`,
-	);
+	// A fixed order, so the lines don't swap when the fuller one changes.
+	const { container, host } = memory.sample;
+	const line = (label: string, usage: MemoryUsage) =>
+		`  \n${label}: ${formatUsage(usage)} (${usagePercent(usage)}%)`;
+	md.appendMarkdown("**Workspace usage**");
+	if (container) {
+		md.appendMarkdown(line("Workspace limit", container));
+	}
+	md.appendMarkdown(line("Machine memory", host));
 	if (memory.pressure !== undefined) {
 		md.appendMarkdown(`  \nPressure: ${memory.pressure}% of time stalled`);
 	}
