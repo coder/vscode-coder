@@ -160,7 +160,7 @@ function memoryWarningSentence(memory: MemoryStatus): string | undefined {
 	switch (memory.state) {
 		case "high":
 			return memory.trigger === "pressure"
-				? "$(warning) **Memory pressure is high.**  \nThe workspace is slowing down."
+				? "$(warning) **Memory pressure is high.**  \nProcesses are waiting for memory. The cause can be outside this workspace."
 				: "$(warning) **Memory is running low.**  \nProcesses may be killed soon.";
 		case "normal":
 		case "unavailable":
