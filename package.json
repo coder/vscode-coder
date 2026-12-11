@@ -33,6 +33,7 @@
 		"clean": "node scripts/clean.mjs",
 		"format": "node scripts/run-tool.mjs oxfmt --write .",
 		"format:check": "node scripts/run-tool.mjs oxfmt --check .",
+		"postinstall": "node scripts/link-electron.mjs",
 		"lint": "concurrently -g -n oxlint,eslint \"pnpm lint:oxlint\" \"pnpm lint:eslint\"",
 		"lint:eslint": "node scripts/run-tool.mjs eslint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/ .",
 		"lint:fix": "pnpm lint:oxlint --fix && pnpm lint:eslint --fix",
