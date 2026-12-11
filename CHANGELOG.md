@@ -27,10 +27,10 @@
 
 ### Fixed
 
-- Editors that use an open source Remote - SSH extension find Coder
-  workspaces on Windows again when `HOME` is set or the home folder is
-  elsewhere, such as a network drive. The SSH config now has one path per
-  `Include` line.
+- On Windows, editors that use an open source Remote - SSH extension, such as
+  Positron, can connect to Coder workspaces again. Since v1.18.4 they failed
+  when `HOME` was set or the home folder was elsewhere, such as a network
+  drive. The SSH config now has one path per `Include` line.
 - On Windows, connecting no longer fails when `%APPDATA%` is a network (UNC)
   path. The generated SSH configs go to `%LOCALAPPDATA%` instead.
 
