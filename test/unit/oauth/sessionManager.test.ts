@@ -10,16 +10,13 @@ import { DEFAULT_OAUTH_SCOPES } from "@/oauth/constants";
 import { OAuthSessionManager } from "@/oauth/sessionManager";
 import { type SessionAuth } from "@/storage/secretsManager";
 
+import { createMockServiceContainer } from "../../mocks/serviceContainer";
 import {
 	createTestTelemetryService,
 	enableLocalTelemetry,
 	TestSink,
 } from "../../mocks/telemetry";
-import {
-	createMockServiceContainer,
-	createMockUser,
-	setupAxiosMockRoutes,
-} from "../../mocks/testHelpers";
+import { createMockUser, setupAxiosMockRoutes } from "../../mocks/testHelpers";
 
 import {
 	createBaseTestContext,

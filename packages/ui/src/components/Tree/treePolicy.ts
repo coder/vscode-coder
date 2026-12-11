@@ -125,19 +125,6 @@ const toggleCommand = (id: string, recursive = false): TreeCommand => ({
 	recursive,
 });
 
-/** Whether the gesture adds to the selection rather than replacing it. */
-export function isSelectionModifier(
-	modifiers: TreeModifiers,
-	behavior: TreeCommandBehavior,
-): boolean {
-	if (!behavior.multiSelect) {
-		return false;
-	}
-	return behavior.multiSelectModifier === "alt"
-		? modifiers.altKey
-		: modifiers.ctrlKey || modifiers.metaKey;
-}
-
 /** Whether the gesture is about selection at all, ranges included. */
 export function isSelectionGesture(
 	modifiers: TreeModifiers,
@@ -308,4 +295,17 @@ export function keyboardCommands(input: KeyboardCommandInput): KeyboardOutcome {
 			);
 		}
 	}
+}
+
+/** Whether the gesture adds to the selection rather than replacing it. */
+function isSelectionModifier(
+	modifiers: TreeModifiers,
+	behavior: TreeCommandBehavior,
+): boolean {
+	if (!behavior.multiSelect) {
+		return false;
+	}
+	return behavior.multiSelectModifier === "alt"
+		? modifiers.altKey
+		: modifiers.ctrlKey || modifiers.metaKey;
 }

@@ -146,12 +146,6 @@ function isFlag(item: string, name: string): boolean {
 	);
 }
 
-/** True on platforms with an OS keyring the CLI supports (macOS, Windows). */
-export function isKeyringSupported(): boolean {
-	const platform = os.platform();
-	return platform === "darwin" || platform === "win32";
-}
-
 /** True when `coder.useKeyring` is on and the platform supports it. */
 export function isKeyringEnabled(
 	configs: Pick<WorkspaceConfiguration, "get">,
@@ -164,18 +158,6 @@ export function mayUseCliStore(
 	configs: Pick<WorkspaceConfiguration, "get">,
 ): boolean {
 	return isKeyringEnabled(configs) || hasUserConfigDir(configs);
-}
-
-/** Below 2.39 the CLI keys keyring entries by host, so only HTTPS may use it. */
-export function shouldUseKeyring(
-	configs: Pick<WorkspaceConfiguration, "get">,
-	featureSet: CliFeatureSet,
-	url: string,
-): boolean {
-	return (
-		isKeyringEnabled(configs) &&
-		(featureSet.keyringByOrigin || URL.parse(url)?.protocol === "https:")
-	);
 }
 
 /** Uses the CLI's own store when the keyring is on or the user set a config directory. */
@@ -214,4 +196,22 @@ export function getSshFlags(
 ): string[] {
 	// Make sure to match this default with the one in the package.json
 	return configs.get<string[]>("coder.sshFlags", ["--disable-autostart"]);
+}
+
+/** True on platforms with an OS keyring the CLI supports (macOS, Windows). */
+function isKeyringSupported(): boolean {
+	const platform = os.platform();
+	return platform === "darwin" || platform === "win32";
+}
+
+/** Below 2.39 the CLI keys keyring entries by host, so only HTTPS may use it. */
+function shouldUseKeyring(
+	configs: Pick<WorkspaceConfiguration, "get">,
+	featureSet: CliFeatureSet,
+	url: string,
+): boolean {
+	return (
+		isKeyringEnabled(configs) &&
+		(featureSet.keyringByOrigin || URL.parse(url)?.protocol === "https:")
+	);
 }

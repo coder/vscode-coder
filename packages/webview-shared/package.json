@@ -30,23 +30,34 @@
 		"@repo/shared": "workspace:*"
 	},
 	"peerDependencies": {
+		"@tanstack/react-query": "catalog:",
 		"@vscode-elements/react-elements": "catalog:",
-		"react": "catalog:"
+		"react": "catalog:",
+		"react-dom": "catalog:"
 	},
 	"peerDependenciesMeta": {
+		"@tanstack/react-query": {
+			"optional": true
+		},
 		"@vscode-elements/react-elements": {
 			"optional": true
 		},
 		"react": {
 			"optional": true
+		},
+		"react-dom": {
+			"optional": true
 		}
 	},
 	"devDependencies": {
+		"@tanstack/react-query": "catalog:",
 		"@types/babel__core": "^7.20.5",
 		"@types/react": "catalog:",
+		"@types/react-dom": "catalog:",
 		"@types/vscode-webview": "catalog:",
 		"@vscode-elements/react-elements": "catalog:",
 		"react": "catalog:",
+		"react-dom": "catalog:",
 		"typescript": "catalog:"
 	}
 }

@@ -7,7 +7,7 @@ import { expandPath } from "../common/fs";
 
 import type { WorkspaceConfiguration } from "vscode";
 
-export const REMOTE_SSH_EXTENSION_IDS = [
+const REMOTE_SSH_EXTENSION_IDS = [
 	"jeanp413.open-remote-ssh",
 	"codeium.windsurf-remote-openssh",
 	"anysphere.remote-ssh",

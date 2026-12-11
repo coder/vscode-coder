@@ -9,9 +9,9 @@ import { buildOAuthTokenData } from "@/oauth/tokens";
 import { MementoManager } from "@/storage/mementoManager";
 import { SecretsManager } from "@/storage/secretsManager";
 
+import { createMockServiceContainer } from "../../mocks/serviceContainer";
 import {
 	createMockLogger,
-	createMockServiceContainer,
 	InMemoryMemento,
 	InMemorySecretStorage,
 	MockCancellationToken,

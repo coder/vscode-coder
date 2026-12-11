@@ -23,7 +23,7 @@ export const GOLDEN_CONTEXT: TelemetryContext = {
 };
 
 /** W3C-format trace id (32 hex chars) for span golden fixtures. */
-export const GOLDEN_TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
+const GOLDEN_TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
 
 const makeGoldenEvent = createTelemetryEventFactory();
 

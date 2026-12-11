@@ -19,6 +19,7 @@ import {
 	workspace as createWorkspace,
 } from "@repo/mocks";
 
+import { createMockServiceContainer } from "../../mocks/serviceContainer";
 import {
 	createTestTelemetryService,
 	enableLocalTelemetry,
@@ -26,10 +27,8 @@ import {
 } from "../../mocks/telemetry";
 import {
 	createMockLogger,
-	createMockServiceContainer,
 	MockConfigurationProvider,
 	MockProgress,
-	MockTerminalOutputChannel,
 	MockUserInteraction,
 } from "../../mocks/testHelpers";
 
@@ -157,7 +156,6 @@ describe("WorkspaceStateMachine", () => {
 		// `vi.mock` factories hold the default implementations.
 		vi.resetAllMocks();
 		new MockConfigurationProvider();
-		MockTerminalOutputChannel.lastInstance = undefined;
 	});
 
 	describe("running workspace", () => {

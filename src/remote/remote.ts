@@ -1236,11 +1236,6 @@ export class Remote {
 		await vscode.commands.executeCommand("workbench.action.remote.close");
 	}
 
-	// reloadWindow reloads the current window.
-	public async reloadWindow() {
-		await vscode.commands.executeCommand("workbench.action.reloadWindow");
-	}
-
 	private registerLabelFormatter(
 		remoteAuthority: string,
 		owner: string,

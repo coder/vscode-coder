@@ -7,7 +7,6 @@ import type { Span } from "../telemetry/span";
 export type CliCacheSource = "file_path" | "directory" | "not_found";
 export type CliDownloadReason = "missing" | "version_mismatch" | "unreadable";
 export type CliDownloadAction = "download" | "fallback" | "blocked";
-export type CliCredentialSource = "session_token" | "empty_token";
 export type CliResolveOutcome =
 	| "cache_hit"
 	| "downloaded"
@@ -19,7 +18,6 @@ export type CliVersionCheckOutcome =
 	| "match"
 	| "mismatch"
 	| "unreadable";
-export type CliConfigureErrorType = "credential_store" | "unknown";
 export type CliResolveErrorType =
 	| "downloads_disabled"
 	| "download"
@@ -186,6 +184,9 @@ export class CliConfigureTrace {
 		recordError(this.span, categorizeConfigureError(error));
 	}
 }
+
+type CliCredentialSource = "session_token" | "empty_token";
+type CliConfigureErrorType = "credential_store" | "unknown";
 
 function categorizeConfigureError(error: unknown): CliConfigureErrorType {
 	return error instanceof Error ? "credential_store" : "unknown";

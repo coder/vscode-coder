@@ -56,5 +56,4 @@ export const TasksApi = {
 	tasksUpdated: defineNotification<Task[]>("tasksUpdated"),
 	workspaceLogsAppend: defineNotification<string[]>("workspaceLogsAppend"),
 	refresh: defineNotification<void>("refresh"),
-	showCreateForm: defineNotification<void>("showCreateForm"),
 } as const;

@@ -5,12 +5,7 @@ import type { TelemetryContext } from "../../event";
 
 import type { ExportFormat, ExportWriter } from "./types";
 
-export type {
-	ExportDescriptor,
-	ExportFormat,
-	ExportWriteOptions,
-	ExportWriter,
-} from "./types";
+export type { ExportFormat, ExportWriter } from "./types";
 
 /** Picks the writer for `format`, binding the context the OTLP writer needs. */
 export function createExportWriter(

@@ -20,7 +20,6 @@ import {
 	workspace as createWorkspace,
 } from "@repo/mocks";
 
-import { createTestTelemetryService } from "./telemetry";
 import { env as vscodeEnv, window as vscodeWindow } from "./vscode.runtime";
 
 import type {
@@ -36,17 +35,9 @@ import type { WebSocketEventType } from "coder/site/src/utils/OneWayWebSocket";
 import type { AgentMetadataEvent } from "@/api/agentMetadata";
 import type { CoderApi } from "@/api/coderApi";
 import type { CliCredentialManager } from "@/cli/cliCredentialManager";
-import type { CliManager } from "@/cli/cliManager";
-import type { ServiceContainer } from "@/container";
 import type { Deployment } from "@/deployment/types";
 import type { Logger } from "@/logging/logger";
-import type { LoginCoordinator } from "@/login/loginCoordinator";
 import type { NetworkInfo } from "@/remote/sshProcess";
-import type { MementoManager } from "@/storage/mementoManager";
-import type { PathResolver } from "@/storage/pathResolver";
-import type { SecretsManager } from "@/storage/secretsManager";
-import type { TelemetryService } from "@/telemetry/service";
-import type { ContextManager } from "@/vscode/contextManager";
 import type {
 	CloseEvent,
 	EventHandler,
@@ -55,21 +46,6 @@ import type {
 	UnidirectionalStream,
 } from "@/websocket/eventStreamConnection";
 import type { OneWayStream } from "@/websocket/oneWayWebSocket";
-/**
- * Subset of `ContextManager`'s public API that mocks (e.g. `MockContextManager`)
- * implement. Used by `createMockServiceContainer` so tests can pass either the
- * real class or a mock without resorting to `unknown`.
- */
-interface ContextManagerLike {
-	set(key: string, value: boolean): void;
-	get(key: string): boolean;
-	dispose(): void;
-}
-
-interface LoginCoordinatorLike {
-	ensureLoggedInWithDialog: LoginCoordinator["ensureLoggedInWithDialog"];
-}
-
 /**
  * Run the rest of the test as the given editor, which is the identity
  * `vscode.env.uriScheme` reports and the extension names its SSH hosts after.
@@ -271,13 +247,6 @@ export class MockProgressReporter {
 	}
 
 	/**
-	 * Clear all progress reports
-	 */
-	clearProgressReports(): void {
-		this.progressReports = [];
-	}
-
-	/**
 	 * Setup the vscode.window.withProgress mock
 	 */
 	private setupVSCodeMock(): void {
@@ -328,8 +297,6 @@ export class MockUserInteraction {
 	private readonly patternResponses: Array<[RegExp, string | undefined]> = [];
 	private readonly _messageCalls: MessageCall[] = [];
 	private inputBoxValue: string | undefined;
-	private inputBoxValidateInput: ((value: string) => Promise<void>) | undefined;
-	private externalUrls: string[] = [];
 
 	constructor() {
 		this.setupVSCodeMock();
@@ -359,40 +326,6 @@ export class MockUserInteraction {
 	 */
 	setInputBoxValue(value: string | undefined): void {
 		this.inputBoxValue = value;
-	}
-
-	/**
-	 * Set a custom validateInput handler for showInputBox.
-	 * This allows tests to simulate the validation callback behavior.
-	 */
-	setInputBoxValidateInput(fn: (value: string) => Promise<void>): void {
-		this.inputBoxValidateInput = fn;
-	}
-
-	/**
-	 * Get all URLs that were opened externally
-	 */
-	getExternalUrls(): string[] {
-		return [...this.externalUrls];
-	}
-
-	/**
-	 * Clear all external URLs
-	 */
-	clearExternalUrls(): void {
-		this.externalUrls = [];
-	}
-
-	/**
-	 * Clear all responses and input box values
-	 */
-	clear(): void {
-		this.responses.clear();
-		this.patternResponses.length = 0;
-		this._messageCalls.length = 0;
-		this.inputBoxValue = undefined;
-		this.inputBoxValidateInput = undefined;
-		this.externalUrls = [];
 	}
 
 	/**
@@ -436,12 +369,7 @@ export class MockUserInteraction {
 			handleMessage("information"),
 		);
 
-		vi.mocked(vscode.env.openExternal).mockImplementation(
-			(target: vscode.Uri): Promise<boolean> => {
-				this.externalUrls.push(target.toString());
-				return Promise.resolve(true);
-			},
-		);
+		vi.mocked(vscode.env.openExternal).mockResolvedValue(true);
 
 		vi.mocked(vscode.window.showInputBox).mockImplementation(
 			async (options?: vscode.InputBoxOptions) => {
@@ -450,19 +378,9 @@ export class MockUserInteraction {
 					return undefined; // User cancelled
 				}
 
-				if (options?.validateInput) {
-					const validationResult = await options.validateInput(value);
-					if (validationResult) {
-						// Validation failed - in real VS Code this would show error
-						// For tests, we can use the custom handler or return undefined
-						if (this.inputBoxValidateInput) {
-							await this.inputBoxValidateInput(value);
-						}
-						return undefined;
-					}
-				} else if (this.inputBoxValidateInput) {
-					// Run custom validation handler even without options.validateInput
-					await this.inputBoxValidateInput(value);
+				// Real VS Code keeps the box open on a validation error; tests cancel.
+				if (await options?.validateInput?.(value)) {
+					return undefined;
 				}
 
 				return value;
@@ -662,50 +580,6 @@ export async function flushPromises(): Promise<void> {
 export async function setAge(filePath: string, daysAgo: number): Promise<void> {
 	const past = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000);
 	await fs.utimes(filePath, past, past);
-}
-
-/**
- * Minimal `ServiceContainer` stub for tests. Pass only the services the unit
- * under test reads; unset services throw on access so a missing dependency
- * surfaces as a clear error rather than a downstream `undefined` deref.
- */
-export function createMockServiceContainer(
-	overrides: {
-		telemetry?: TelemetryService;
-		logger?: Logger;
-		secretsManager?: SecretsManager;
-		mementoManager?: MementoManager;
-		cliCredentialManager?: CliCredentialManager;
-		cliManager?: CliManager;
-		pathResolver?: PathResolver;
-		contextManager?: ContextManagerLike;
-		loginCoordinator?: LoginCoordinatorLike;
-	} = {},
-): ServiceContainer {
-	const telemetry = overrides.telemetry ?? createTestTelemetryService();
-	const logger = overrides.logger ?? createMockLogger();
-	const require = <T>(name: string, value: T | undefined): T => {
-		if (value === undefined) {
-			throw new Error(`createMockServiceContainer: '${name}' was not provided`);
-		}
-		return value;
-	};
-	return {
-		getTelemetryService: () => telemetry,
-		getLogger: () => logger,
-		getSecretsManager: () =>
-			require("secretsManager", overrides.secretsManager),
-		getMementoManager: () =>
-			require("mementoManager", overrides.mementoManager),
-		getCliCredentialManager: () =>
-			require("cliCredentialManager", overrides.cliCredentialManager),
-		getCliManager: () => require("cliManager", overrides.cliManager),
-		getPathResolver: () => require("pathResolver", overrides.pathResolver),
-		getContextManager: () =>
-			require("contextManager", overrides.contextManager) as ContextManager,
-		getLoginCoordinator: () =>
-			require("loginCoordinator", overrides.loginCoordinator) as LoginCoordinator,
-	} as ServiceContainer;
 }
 
 /** Recently opened entries on one path; a multi-root file has no folder URI. */
@@ -985,20 +859,6 @@ export class MockStatusBarItem implements vscode.StatusBarItem {
 	constructor() {
 		vi.mocked(vscode.window.createStatusBarItem).mockReturnValue(this);
 	}
-
-	/**
-	 * Reset all status bar state
-	 */
-	reset(): void {
-		this.text = "";
-		this.tooltip = "";
-		this.backgroundColor = undefined;
-		this.color = undefined;
-		this.command = undefined;
-		this.show.mockClear();
-		this.hide.mockClear();
-		this.dispose.mockClear();
-	}
 }
 
 /** Terminal returned by a mocked `vscode.window.createTerminal`. */
@@ -1120,20 +980,11 @@ export class MockCoderApi implements Pick<
 export class MockOAuthSessionManager {
 	readonly setDeployment = vi.fn().mockResolvedValue(undefined);
 	readonly clearDeployment = vi.fn();
-	readonly login = vi.fn().mockResolvedValue({ access_token: "test-token" });
-	readonly handleCallback = vi.fn().mockResolvedValue(undefined);
 	readonly refreshToken = vi
 		.fn()
 		.mockResolvedValue({ access_token: "test-token" });
 	readonly revokeTokens = vi.fn().mockResolvedValue(undefined);
 	readonly canRefreshOAuthSession = vi.fn().mockResolvedValue(false);
-	readonly clearOAuthState = vi.fn().mockResolvedValue(undefined);
-	readonly dispose = vi.fn();
-}
-
-export class MockOAuthInterceptor {
-	readonly setDeployment = vi.fn().mockResolvedValue(undefined);
-	readonly clearDeployment = vi.fn();
 	readonly dispose = vi.fn();
 }
 
@@ -1338,14 +1189,6 @@ export class MockProgress<
 	getReports(): readonly T[] {
 		return this.reports;
 	}
-
-	/**
-	 * Clear all recorded reports.
-	 */
-	clear(): void {
-		this.reports.length = 0;
-		this.report.mockClear();
-	}
 }
 
 /**
@@ -1395,13 +1238,6 @@ export class MockCancellationToken implements vscode.CancellationToken {
 		for (const listener of this.listeners) {
 			listener(undefined);
 		}
-	}
-
-	/**
-	 * Reset to uncancelled state. Useful for reusing the token across tests.
-	 */
-	reset(): void {
-		this._isCancellationRequested = false;
 	}
 }
 
@@ -1519,40 +1355,10 @@ export class MockOutputChannel implements vscode.LogOutputChannel {
 	error = vi.fn();
 }
 
-/**
- * Mock TerminalOutputChannel that captures all written content.
- * Use `lastInstance` to get the most recently created instance (set in the constructor),
- * which is useful when the real class is created inside the class under test.
- */
+/** Mock TerminalOutputChannel with spied `write` and `dispose`. */
 export class MockTerminalOutputChannel {
-	static lastInstance: MockTerminalOutputChannel | undefined;
-
-	private readonly _lines: string[] = [];
-
-	readonly write = vi.fn((data: string) => {
-		this._lines.push(data);
-	});
+	readonly write = vi.fn();
 	readonly dispose = vi.fn();
-
-	constructor(_name?: string) {
-		MockTerminalOutputChannel.lastInstance = this;
-	}
-
-	/** All lines written via write(). */
-	get lines(): readonly string[] {
-		return this._lines;
-	}
-
-	/** Concatenated content. */
-	get content(): string {
-		return this._lines.join("");
-	}
-
-	/** Reset captured content and mock call history. */
-	clear(): void {
-		this._lines.length = 0;
-		this.write.mockClear();
-	}
 }
 
 /** Default user id of TestSessionStore's initial signed-in session. */
@@ -1639,8 +1445,6 @@ export class MockWorkspacesClient {
 	readonly getWorkspace = vi.fn((id: string): Promise<Workspace> =>
 		Promise.resolve(createWorkspace({ id })),
 	);
-
-	readonly getHost = vi.fn((): string | undefined => TEST_DEPLOYMENT.url);
 
 	readonly reconnectDisconnectedSockets = vi.fn();
 

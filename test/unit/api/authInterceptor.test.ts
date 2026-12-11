@@ -9,6 +9,7 @@ import { HttpStatusCode } from "@/api/httpStatusCode";
 import { MementoManager } from "@/storage/mementoManager";
 import { SecretsManager } from "@/storage/secretsManager";
 
+import { createMockServiceContainer } from "../../mocks/serviceContainer";
 import {
 	createTestTelemetryService,
 	enableLocalTelemetry,
@@ -17,7 +18,6 @@ import {
 import {
 	createAxiosError,
 	createMockLogger,
-	createMockServiceContainer,
 	InMemoryMemento,
 	InMemorySecretStorage,
 	MockOAuthSessionManager,

@@ -1,7 +1,7 @@
 import * as semver from "semver";
 
 /** Supported baseline for the Coder server and, independently, the CLI. */
-export const MIN_SUPPORTED_CODER_VERSION = "2.29.0";
+const MIN_SUPPORTED_CODER_VERSION = "2.29.0";
 
 /** Optional capabilities above the supported Coder CLI baseline of 2.29.0. */
 export interface CliFeatureSet {
