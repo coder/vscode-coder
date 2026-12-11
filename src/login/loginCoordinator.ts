@@ -6,8 +6,8 @@ import { CoderApi } from "../api/coderApi";
 import { usesClientCertificate } from "../api/httpAgent";
 import { HttpStatusCode } from "../api/httpStatusCode";
 import { openInBrowser, toSafeHost } from "../common/url";
-import { CertificateError } from "../error/certificateError";
-import { CrossOriginRedirectError } from "../error/crossOriginRedirectError";
+import { isAbortError } from "../error/abort";
+import { NotifiableError } from "../error/notifiableError";
 import { requireSupportedServerVersion } from "../featureSet";
 import { OAuthAuthorizer } from "../oauth/authorizer";
 import { revokeOAuthTokens } from "../oauth/revocation";
@@ -562,12 +562,10 @@ export class LoginCoordinator implements vscode.Disposable {
 		const message = getErrorMessage(err, "no response from the server");
 		if (isAutoLogin) {
 			this.logger.warn("Failed to log in to Coder server:", message);
-		} else if (err instanceof CertificateError) {
+		} else if (err instanceof NotifiableError) {
 			void err.showNotification("Failed to log in to Coder server", {
 				modal: true,
 			});
-		} else if (err instanceof CrossOriginRedirectError) {
-			void err.showNotification("Failed to log in to Coder server");
 		} else {
 			void vscodeProposed.window.showErrorMessage(
 				"Failed to log in to Coder server",
@@ -674,12 +672,14 @@ export class LoginCoordinator implements vscode.Disposable {
 				oauth: buildOAuthTokenData(tokenResponse, registration),
 			};
 		} catch (error) {
+			if (isAbortError(error)) {
+				this.logger.info("OAuth authentication cancelled");
+				return { success: false, reason: "user_dismissed" };
+			}
 			const title = "OAuth authentication failed";
 			this.logger.error(title, error);
-			if (error instanceof CertificateError) {
-				void error.showNotification(title);
-			} else if (error instanceof CrossOriginRedirectError) {
-				void error.showNotification(title);
+			if (error instanceof NotifiableError) {
+				void error.showNotification(title, { modal: true });
 			} else {
 				// A modal's `detail` is plain text; a notification message would render
 				// server-supplied markdown links, including `command:` links.
@@ -716,7 +716,7 @@ async function checkToken(
 	try {
 		return { valid: true, user: await client.getAuthenticatedUser() };
 	} catch (err) {
-		if (err instanceof CertificateError) {
+		if (err instanceof NotifiableError) {
 			// Also notify, since users sometimes miss the message under the prompt.
 			void err.showNotification();
 			return { valid: false, error: err.detail };

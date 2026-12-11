@@ -693,6 +693,28 @@ describe("LoginCoordinator", () => {
 			);
 		});
 
+		it("stays quiet when the user cancels OAuth", async () => {
+			const { coordinator, mockAuthFailure } = createTestContext();
+			mockAuthFailure();
+			vi.mocked(maybeAskAuthMethod).mockResolvedValue("oauth");
+			vi.spyOn(OAuthAuthorizer.prototype, "login").mockRejectedValue(
+				Object.assign(new Error("OAuth flow cancelled by user"), {
+					name: "AbortError",
+				}),
+			);
+
+			const result = await coordinator.ensureLoggedIn({
+				url: TEST_URL,
+				safeHostname: TEST_HOSTNAME,
+			});
+
+			expect(result).toMatchObject({
+				success: false,
+				reason: "user_dismissed",
+			});
+			expect(vscode.window.showErrorMessage).not.toHaveBeenCalled();
+		});
+
 		it("falls back to token authentication on 401", async () => {
 			const {
 				secretsManager,

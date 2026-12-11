@@ -1,3 +1,11 @@
+/** Cancellation by the user or an AbortSignal; callers treat it as a quiet stop. */
+export class AbortError extends Error {
+	constructor(message = "Aborted") {
+		super(message);
+		this.name = "AbortError";
+	}
+}
+
 /** Check whether an unknown thrown value is an AbortError (signal cancellation). */
 export function isAbortError(error: unknown): error is Error {
 	return error instanceof Error && error.name === "AbortError";
@@ -13,9 +21,7 @@ export function throwIfAborted(signal: AbortSignal | undefined): void {
 }
 
 function toAbortError(reason: unknown): Error {
-	return reason instanceof Error
-		? reason
-		: Object.assign(new Error("Aborted"), { name: "AbortError" });
+	return reason instanceof Error ? reason : new AbortError();
 }
 
 /**

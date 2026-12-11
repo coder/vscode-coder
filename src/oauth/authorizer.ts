@@ -3,6 +3,7 @@ import * as vscode from "vscode";
 
 import { CoderApi } from "../api/coderApi";
 import { resolveCoderDashboardUrl } from "../common/url";
+import { AbortError } from "../error/abort";
 
 import {
 	AUTH_GRANT_TYPE,
@@ -84,7 +85,7 @@ export class OAuthAuthorizer implements vscode.Disposable {
 	): Promise<OAuthLoginResult> {
 		const reportProgress = (message?: string, increment?: number): void => {
 			if (cancellationToken.isCancellationRequested) {
-				throw new Error("OAuth login cancelled by user");
+				throw new AbortError("OAuth login cancelled by user");
 			}
 			progress.report({ message, increment });
 		};
@@ -319,7 +320,7 @@ export class OAuthAuthorizer implements vscode.Disposable {
 				const cancellationListener = cancellationToken.onCancellationRequested(
 					() => {
 						cleanup();
-						reject(new Error("OAuth flow cancelled by user"));
+						reject(new AbortError("OAuth flow cancelled by user"));
 					},
 				);
 

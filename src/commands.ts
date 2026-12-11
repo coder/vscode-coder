@@ -20,8 +20,8 @@ import { runDiagnosticCli } from "./command/diagnosticFlow";
 import { escapeNotificationLinks } from "./common/strings";
 import { openInBrowser, toSafeHost } from "./common/url";
 import { validateAgentName } from "./common/validation";
-import { CertificateError } from "./error/certificateError";
 import { toError } from "./error/normalize";
+import { NotifiableError } from "./error/notifiableError";
 import { type CliFeatureSet, cliFeatureSet } from "./featureSet";
 import {
 	AuthTelemetry,
@@ -1531,7 +1531,7 @@ export class Commands {
 					.catch((ex) => {
 						fetchErrorCategory = "fetch_error";
 						this.logger.error("Failed to fetch workspaces", ex);
-						if (ex instanceof CertificateError) {
+						if (ex instanceof NotifiableError) {
 							void ex.showNotification();
 						} else {
 							void vscode.window.showErrorMessage(
