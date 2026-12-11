@@ -147,6 +147,13 @@
 					"scope": "application",
 					"ignoreSync": true
 				},
+				"coder.sshConfigDirectory": {
+					"markdownDescription": "Absolute path of a folder for the SSH configs the extension generates, which are kept in its `coder.coder-remote/ssh` subfolder. Only needed when the default can't be written. Defaults to the value of `CODER_SSH_CONFIG_DIR` if not set, otherwise the platform data folder. Editors such as VS Code and Cursor share these configs, so set the same folder in each.\n\nSupports `${env:VAR}`, `${userHome}`, and a leading `~`.",
+					"type": "string",
+					"default": "",
+					"scope": "application",
+					"ignoreSync": true
+				},
 				"coder.proxyBypass": {
 					"markdownDescription": "If not set, will inherit from the `no_proxy` or `NO_PROXY` environment variables. Has no effect when `http.proxySupport` is set to `off`. With values other than `on`, VS Code will override the proxy agent set by the plugin.",
 					"markdownDeprecationMessage": "Deprecated: prefer `http.noProxy`.",

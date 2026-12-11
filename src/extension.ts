@@ -18,6 +18,7 @@ import { CertificateError } from "./error/certificateError";
 import { CrossOriginRedirectError } from "./error/crossOriginRedirectError";
 import { reportInputValidationError } from "./error/inputValidationError";
 import { errToStr, getErrorDetail, toError } from "./error/normalize";
+import { SshConfigDirError } from "./error/sshConfigDirError";
 import { serverFeatureSet } from "./featureSet";
 import {
 	ActivationTelemetry,
@@ -493,6 +494,9 @@ async function doActivate(
 					modal: true,
 				});
 			} else if (ex instanceof CrossOriginRedirectError) {
+				output.warn(ex.message);
+				await ex.showNotification("Failed to open workspace");
+			} else if (ex instanceof SshConfigDirError) {
 				output.warn(ex.message);
 				await ex.showNotification("Failed to open workspace");
 			} else if (ex instanceof InputValidationError) {

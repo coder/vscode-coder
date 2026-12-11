@@ -110,12 +110,46 @@ describe("PathResolver", () => {
 					"ssh",
 				),
 			},
+			...[
+				String.raw`\\fs01\profiles\jane`,
+				"//fs01/profiles/jane",
+				String.raw`\\?\UNC\fs01\profiles\jane`,
+			].map((appData): SharedDirCase => ({
+				name: `LOCALAPPDATA when APPDATA is ${appData}`,
+				platform: "win32",
+				env: { APPDATA: appData, LOCALAPPDATA: "C:\\Local" },
+				expected: path.join("C:\\Local", "coder.coder-remote", "ssh"),
+			})),
+			...["H:\\Roaming", String.raw`\\?\C:\Roaming`].map(
+				(appData): SharedDirCase => ({
+					name: `APPDATA when it is the local path ${appData}`,
+					platform: "win32",
+					env: { APPDATA: appData, LOCALAPPDATA: "C:\\Local" },
+					expected: path.join(appData, "coder.coder-remote", "ssh"),
+				}),
+			),
 		])("uses $name", ({ platform, env, expected }) => {
 			Object.defineProperty(process, "platform", { value: platform });
 			for (const [key, value] of Object.entries(env)) {
 				vi.stubEnv(key, value);
 			}
 			expectPathsEqual(pathResolver.getSshConfigDir(), expected);
+		});
+
+		it("nests under coder.sshConfigDirectory, then CODER_SSH_CONFIG_DIR", () => {
+			const nested = (dir: string) =>
+				path.join(path.resolve(dir), "coder.coder-remote", "ssh");
+			vi.stubEnv("CODER_SSH_CONFIG_DIR", path.resolve("/env"));
+			expectPathsEqual(pathResolver.getSshConfigDir(), nested("/env"));
+
+			mockConfig.set("coder.sshConfigDirectory", path.resolve("/setting"));
+			expectPathsEqual(pathResolver.getSshConfigDir(), nested("/setting"));
+		});
+
+		it("ignores a relative override", () => {
+			const fallback = pathResolver.getSshConfigDir();
+			mockConfig.set("coder.sshConfigDirectory", "relative/dir");
+			expectPathsEqual(pathResolver.getSshConfigDir(), fallback);
 		});
 	});
 

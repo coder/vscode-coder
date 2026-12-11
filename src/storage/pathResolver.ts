@@ -8,13 +8,21 @@ import { currentEditorId } from "../remote/authority";
 /** Extension of generated SSH config files; the include glob matches on it. */
 export const SSH_CONFIG_EXT = ".conf";
 
+/** `\\server\...` or `\\?\UNC\...`, but not a device path like `\\?\C:\`. */
+const UNC_PATH_REGEX = /^[\\/]{2}(?:[?.][\\/]unc[\\/]|[^\\/?.])/i;
+
 /** The per-user data dir of the platform, shared by every editor. */
 function platformDataDir(): string {
 	switch (process.platform) {
-		case "win32":
-			return (
-				process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming")
-			);
+		case "win32": {
+			const roaming =
+				process.env.APPDATA || path.join(os.homedir(), "AppData", "Roaming");
+			// VS Code blocks UNC paths. Decided by path alone so every editor agrees.
+			return UNC_PATH_REGEX.test(roaming)
+				? process.env.LOCALAPPDATA ||
+						path.join(os.homedir(), "AppData", "Local")
+				: roaming;
+		}
 		case "darwin":
 			return path.join(os.homedir(), "Library", "Application Support");
 		default:
@@ -66,9 +74,17 @@ export class PathResolver {
 	/**
 	 * Directory of generated SSH configs, glob-included from the user's config.
 	 * Lives in the platform data dir so every editor emits the same include.
+	 * An absolute override replaces that parent; the fixed subdirectory keeps
+	 * the ACL reset off existing directories.
 	 */
 	public getSshConfigDir(): string {
-		return path.join(platformDataDir(), "coder.coder-remote", "ssh");
+		const override = PathResolver.resolveOverride(
+			"coder.sshConfigDirectory",
+			"CODER_SSH_CONFIG_DIR",
+		);
+		const parent =
+			override && path.isAbsolute(override) ? override : platformDataDir();
+		return path.join(parent, "coder.coder-remote", "ssh");
 	}
 
 	/**
