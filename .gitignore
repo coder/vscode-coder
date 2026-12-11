@@ -1,7 +1,7 @@
 node_modules/
 /dist/
 /out/
-/.vscode-test/
+.vscode-test/
 /coverage/
 /.pnpm-store/
 *.vsix
