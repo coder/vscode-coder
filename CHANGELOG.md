@@ -5,21 +5,34 @@
      from published versions since it shows up in the VS Code extension changelog
      tab and is confusing to users. Add it back between releases if needed. -->
 
-## Unreleased
-
-### Fixed
-
-- Editors that use an open source Remote - SSH extension find Coder
-  workspaces on Windows again when `HOME` is set or the home folder is
-  elsewhere, such as a network drive. The SSH config now has one path per
-  `Include` line.
-- On Windows, connecting no longer fails when `%APPDATA%` is a network (UNC)
-  path. The generated SSH configs go to `%LOCALAPPDATA%` instead.
+## [v1.18.6](https://github.com/coder/vscode-coder/releases/tag/v1.18.6) 2026-12-11
 
 ### Added
 
 - `coder.sshConfigDirectory` and `CODER_SSH_CONFIG_DIR` choose where the
-  generated SSH configs are stored. A failed write offers to open the setting.
+  generated SSH configs are stored. Set them only if the default can't be
+  written. The default is `coder.coder-remote/ssh` in `%APPDATA%` on Windows
+  (`%LOCALAPPDATA%` when `%APPDATA%` is a network path), in
+  `~/Library/Application Support` on macOS, and in `$XDG_DATA_HOME` or
+  `~/.local/share` on Linux. If a write fails, the error names the folder and
+  offers to open the setting.
+
+### Changed
+
+- Cancelling an OAuth sign-in no longer shows an "OAuth authentication failed"
+  error.
+- When a deployment redirects to another origin while fetching workspaces or
+  checking your session, the error offers to sign in to that origin instead of
+  showing a generic message.
+
+### Fixed
+
+- On Windows, editors that use an open source Remote - SSH extension, such as
+  Positron, can connect to Coder workspaces again. Since v1.18.4 they failed
+  when `HOME` was set or the home folder was elsewhere, such as a network
+  drive. The SSH config now has one path per `Include` line.
+- On Windows, connecting no longer fails when `%APPDATA%` is a network (UNC)
+  path. The generated SSH configs go to `%LOCALAPPDATA%` instead.
 
 ## [v1.18.5](https://github.com/coder/vscode-coder/releases/tag/v1.18.5) 2026-12-09
 
