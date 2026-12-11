@@ -7,6 +7,24 @@
 
 ## Unreleased
 
+### Added
+
+- The agent status bar item warns before a workspace runs out of memory. It
+  turns yellow at `coder.memoryMonitor.warningThreshold` (80% by default) of
+  the workspace memory limit or the machine's memory, whichever is fuller, or
+  when memory pressure slows the workspace. Click it to
+  open `top`, or restart the workspace from its tooltip.
+- **Coder: Show Top Processes** and **Coder: Restart Workspace** for the
+  connected workspace.
+
+### Changed
+
+- A failed agent metadata load no longer turns the status bar item yellow;
+  that color now means memory needs attention.
+- Restarting the workspace this window is connected to, from the Workspaces
+  panel or the memory warning, reloads the window and reconnects once the
+  workspace is back, instead of leaving the window disconnected.
+
 ### Fixed
 
 - Editors that use an open source Remote - SSH extension find Coder
