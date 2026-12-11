@@ -10,8 +10,12 @@
 ### Added
 
 - `coder.sshConfigDirectory` and `CODER_SSH_CONFIG_DIR` choose where the
-  generated SSH configs are stored. If the extension can't write them, the
-  error names the folder and offers to open the setting.
+  generated SSH configs are stored. Set them only if the default can't be
+  written. The default is `coder.coder-remote/ssh` in `%APPDATA%` on Windows
+  (`%LOCALAPPDATA%` when `%APPDATA%` is a network path), in
+  `~/Library/Application Support` on macOS, and in `$XDG_DATA_HOME` or
+  `~/.local/share` on Linux. If a write fails, the error names the folder and
+  offers to open the setting.
 
 ### Changed
 
