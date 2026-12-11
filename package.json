@@ -1,7 +1,7 @@
 {
 	"name": "coder-remote",
 	"displayName": "Coder",
-	"version": "1.18.5",
+	"version": "1.18.6",
 	"description": "Open any workspace with a single click.",
 	"categories": [
 		"Other"

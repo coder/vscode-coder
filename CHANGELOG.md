@@ -5,7 +5,21 @@
      from published versions since it shows up in the VS Code extension changelog
      tab and is confusing to users. Add it back between releases if needed. -->
 
-## Unreleased
+## [v1.18.6](https://github.com/coder/vscode-coder/releases/tag/v1.18.6) 2026-12-11
+
+### Added
+
+- `coder.sshConfigDirectory` and `CODER_SSH_CONFIG_DIR` choose where the
+  generated SSH configs are stored. If the extension can't write them, the
+  error names the folder and offers to open the setting.
+
+### Changed
+
+- Cancelling an OAuth sign-in no longer shows an "OAuth authentication failed"
+  error.
+- When a deployment redirects to another origin while fetching workspaces or
+  checking your session, the error offers to sign in to that origin instead of
+  showing a generic message.
 
 ### Fixed
 
@@ -15,11 +29,6 @@
   `Include` line.
 - On Windows, connecting no longer fails when `%APPDATA%` is a network (UNC)
   path. The generated SSH configs go to `%LOCALAPPDATA%` instead.
-
-### Added
-
-- `coder.sshConfigDirectory` and `CODER_SSH_CONFIG_DIR` choose where the
-  generated SSH configs are stored. A failed write offers to open the setting.
 
 ## [v1.18.5](https://github.com/coder/vscode-coder/releases/tag/v1.18.5) 2026-12-09
 
