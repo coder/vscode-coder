@@ -26,6 +26,7 @@ import {
 	type ActivationTracer,
 } from "./instrumentation/activation";
 import { WorkspaceOpenTelemetry } from "./instrumentation/workspaceOpen";
+import { registerMcpServerProvider } from "./mcp/mcpServerProvider";
 import { OAuthSessionManager } from "./oauth/sessionManager";
 import { ConnectionSetup } from "./remote/connectionSetup";
 import { Remote } from "./remote/remote";
@@ -169,6 +170,15 @@ async function doActivate(
 		output,
 	);
 	ctx.subscriptions.push(announcementManager);
+
+	const mcpServerRegistration = registerMcpServerProvider(
+		client,
+		deploymentManager.session,
+		output,
+	);
+	if (mcpServerRegistration) {
+		ctx.subscriptions.push(mcpServerRegistration);
+	}
 
 	// The deprecated Tasks panel only shows on deployments old enough to
 	// still support it, which requires fetching the deployment version.

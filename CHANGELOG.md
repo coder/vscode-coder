@@ -14,9 +14,15 @@
   Agents window, starting it first if needed. It uses the template directory
   or a recently opened folder. If neither exists, open a folder on the
   workspace in the editor first.
+- Chat and the Agents window can use the deployment's MCP server when the
+  `mcp-server-http` experiment and OAuth2 provider are enabled. Sign in to
+  "Coder" from the MCP Servers view. To turn off discovery, set
+  `coder.mcpServer.enabled` to `false`.
 
 ### Changed
 
+- The extension activates on startup so the Agents window can discover
+  the MCP server.
 - The extension reports a missing Remote SSH extension only when you try to
   open a workspace or dev container in the editor.
 
