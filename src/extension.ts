@@ -10,6 +10,8 @@ import * as vscode from "vscode";
 import { AnnouncementManager } from "./announcements/manager";
 import { AuthInterceptor } from "./api/authInterceptor";
 import { CoderApi } from "./api/coderApi";
+import { EditorWorkspaceOpen } from "./command/editorWorkspaceOpen";
+import { WorkspacePicker } from "./command/workspacePicker";
 import { Commands } from "./commands";
 import { InputValidationError } from "./common/validation";
 import { ServiceContainer } from "./container";
@@ -22,6 +24,7 @@ import {
 	ActivationTelemetry,
 	type ActivationTracer,
 } from "./instrumentation/activation";
+import { WorkspaceOpenTelemetry } from "./instrumentation/workspaceOpen";
 import { OAuthSessionManager } from "./oauth/sessionManager";
 import { ConnectionSetup } from "./remote/connectionSetup";
 import { Remote } from "./remote/remote";
@@ -203,7 +206,20 @@ async function doActivate(
 		serviceContainer,
 		ctx.extensionMode,
 	);
-	const commands = new Commands(serviceContainer, client, deploymentManager);
+	const openTelemetry = new WorkspaceOpenTelemetry(telemetryService);
+	const picker = new WorkspacePicker(client, output, openTelemetry);
+	const commands = new Commands(
+		serviceContainer,
+		client,
+		deploymentManager,
+		picker,
+	);
+	const editor = new EditorWorkspaceOpen(
+		serviceContainer,
+		client,
+		picker,
+		openTelemetry,
+	);
 
 	// Placeholder tree view for the coderTasks container when not authenticated.
 	// Works around a Cursor bug where containers with all views hidden via `when`
@@ -255,6 +271,7 @@ async function doActivate(
 		ctx.extensionUri,
 		workspaceStore,
 		commands,
+		editor,
 		new WorkspaceActionRunner(
 			client,
 			deploymentManager.session,
@@ -337,7 +354,7 @@ async function doActivate(
 		registerUriHandler({
 			serviceContainer,
 			deploymentManager,
-			commands,
+			editor,
 		}),
 	);
 
@@ -347,14 +364,14 @@ async function doActivate(
 		"coder.switchDeployment",
 		commands.switchDeployment.bind(commands),
 	);
-	commandManager.register("coder.open", commands.open.bind(commands));
+	commandManager.register("coder.open", editor.open.bind(editor));
 	commandManager.register(
 		"coder.openDevContainer",
-		commands.openDevContainer.bind(commands),
+		editor.openDevContainer.bind(editor),
 	);
 	commandManager.register(
 		"coder.openFromSidebar",
-		commands.openFromSidebar.bind(commands),
+		editor.openFromSidebar.bind(editor),
 	);
 	commandManager.register(
 		"coder.openAppStatus",

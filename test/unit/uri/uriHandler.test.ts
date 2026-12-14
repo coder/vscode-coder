@@ -138,7 +138,7 @@ function createTestContext() {
 	registerUriHandler({
 		serviceContainer: container,
 		deploymentManager,
-		commands,
+		editor: commands,
 	});
 
 	return {

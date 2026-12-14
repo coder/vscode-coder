@@ -21,6 +21,7 @@ import type {
 	WorkspaceAgent,
 } from "coder/site/src/api/typesGenerated";
 
+import type { EditorWorkspaceOpen } from "../../command/editorWorkspaceOpen";
 import type { Commands } from "../../commands";
 import type { Logger } from "../../logging/logger";
 
@@ -40,7 +41,6 @@ type PanelCommands = Pick<
 	Commands,
 	| "login"
 	| "openAppStatus"
-	| "openWorkspaceFromSidebar"
 	| "openWorkspaceInDashboard"
 	| "pingWorkspace"
 	| "speedTest"
@@ -99,6 +99,10 @@ export class WorkspacesPanelProvider
 		private readonly extensionUri: vscode.Uri,
 		private readonly store: WorkspaceStore,
 		private readonly commands: PanelCommands,
+		private readonly editor: Pick<
+			EditorWorkspaceOpen,
+			"openWorkspaceFromSidebar"
+		>,
 		private readonly actions: Pick<WorkspaceActionRunner, "run">,
 		private readonly logger: Logger,
 	) {}
@@ -194,7 +198,7 @@ export class WorkspacesPanelProvider
 	}: OpenWorkspaceParams): Promise<void> {
 		const workspace = this.requireWorkspace(workspaceId);
 		const agent = agentId ? requireAgent(workspace, agentId) : undefined;
-		await this.commands.openWorkspaceFromSidebar(workspace, agent);
+		await this.editor.openWorkspaceFromSidebar(workspace, agent);
 	}
 
 	private async openAppStatus({

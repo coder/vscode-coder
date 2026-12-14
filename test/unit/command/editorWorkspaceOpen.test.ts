@@ -7,13 +7,13 @@ import {
 	workspace as createWorkspace,
 } from "@repo/mocks";
 
-import { createTestCommands } from "../mocks/commands";
+import { createTestEditor } from "../../mocks/commands";
 import {
 	MockConfigurationProvider,
 	mockRecentlyOpened,
 	openedAuthority,
 	useEditor,
-} from "../mocks/testHelpers";
+} from "../../mocks/testHelpers";
 
 import type { WorkspaceAgent } from "coder/site/src/api/typesGenerated";
 
@@ -52,9 +52,9 @@ async function openFromSidebar(
 ): Promise<string | undefined> {
 	new MockConfigurationProvider();
 	mockRecentlyOpened(recents, path, kind);
-	const commands = createTestCommands({ baseUrl: BASE_URL, services });
+	const editor = createTestEditor({ baseUrl: BASE_URL, services });
 	const { AgentTreeItem } = await import("@/workspace/workspacesProvider");
-	await commands.openFromSidebar(
+	await editor.openFromSidebar(
 		new AgentTreeItem(
 			AGENT,
 			createWorkspace({ owner_name: "foo", name: "bar" }),
@@ -70,7 +70,7 @@ async function openFromLink(
 ): Promise<string | undefined> {
 	new MockConfigurationProvider();
 	mockRecentlyOpened(recents, FOLDER);
-	const commands = createTestCommands({
+	const editor = createTestEditor({
 		baseUrl: BASE_URL,
 		client: {
 			getWorkspaceByOwnerAndName: vi.fn().mockResolvedValue(
@@ -84,7 +84,7 @@ async function openFromLink(
 			),
 		},
 	});
-	await commands.open({
+	await editor.open({
 		workspaceOwner: "foo",
 		workspaceName: "bar",
 		agentName: "main",
@@ -255,25 +255,6 @@ describe("opening a workspace that is open in another window", () => {
 		);
 		expect(vscode.commands.executeCommand).not.toHaveBeenCalledWith(
 			CLOSE_WINDOW,
-		);
-	});
-});
-
-describe("openWorkspaceInDashboard", () => {
-	it.each([
-		["workspace", ""],
-		["settings", "/settings"],
-		["sharing", "/settings/sharing"],
-	] as const)("opens the %s page", async (page, path) => {
-		const commands = createTestCommands({ baseUrl: BASE_URL });
-
-		await commands.openWorkspaceInDashboard(
-			createWorkspace({ owner_name: "foo", name: "bar" }),
-			page,
-		);
-
-		expect(vscode.env.openExternal).toHaveBeenCalledWith(
-			vscode.Uri.parse(`${BASE_URL}/@foo/bar${path}`),
 		);
 	});
 });

@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
 
-import { createTestCommands } from "../mocks/commands";
+import { createTestEditor } from "../../mocks/commands";
 import {
 	MockConfigurationProvider,
 	mockRecentlyOpened,
 	openedAuthority,
 	useEditor,
-} from "../mocks/testHelpers";
+} from "../../mocks/testHelpers";
 
 const FOLDER = "/workspaces/project";
 const CONTAINER = "my-container";
@@ -39,11 +39,11 @@ async function openDevContainer(
 ): Promise<string | undefined> {
 	new MockConfigurationProvider();
 	mockRecentlyOpened(recents, FOLDER);
-	const commands = createTestCommands({
+	const editor = createTestEditor({
 		baseUrl: "https://dev.coder.com",
 		services,
 	});
-	await commands.openDevContainer(
+	await editor.openDevContainer(
 		"foo",
 		"bar",
 		"devcontainer",
