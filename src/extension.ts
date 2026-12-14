@@ -27,7 +27,7 @@ import { ConnectionSetup } from "./remote/connectionSetup";
 import { Remote } from "./remote/remote";
 import { getRemoteSshExtension } from "./remote/sshExtension";
 import { registerUriHandler } from "./uri/uriHandler";
-import { initVscodeProposed } from "./vscode/proposed";
+import { initVscodeProposed, vscodeProposed } from "./vscode/proposed";
 import { TasksPanelProvider } from "./webviews/tasks/tasksPanelProvider";
 import { WorkspaceActionRunner } from "./webviews/workspaces/workspaceActionRunner";
 import { WorkspacesPanelProvider } from "./webviews/workspaces/workspacesPanelProvider";
@@ -69,13 +69,11 @@ async function doActivate(
 
 	const remoteSshExtension = getRemoteSshExtension();
 
-	let vscodeProposed: typeof vscode = vscode;
-
 	if (remoteSshExtension) {
 		const extensionRequire = createRequire(
 			path.join(remoteSshExtension.extensionPath, "package.json"),
 		);
-		vscodeProposed = extensionRequire("vscode") as typeof vscode;
+		initVscodeProposed(extensionRequire("vscode") as typeof vscode);
 	} else {
 		vscode.window.showErrorMessage(
 			"Remote SSH extension not found, this may not work as expected.\n" +
@@ -83,9 +81,6 @@ async function doActivate(
 				"Please install your choice of Remote SSH extension from the VS Code Marketplace.",
 		);
 	}
-
-	// Initialize the global vscodeProposed module for use throughout the extension
-	initVscodeProposed(vscodeProposed);
 
 	const output = serviceContainer.getLogger();
 	const mementoManager = serviceContainer.getMementoManager();
