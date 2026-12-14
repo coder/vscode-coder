@@ -1,6 +1,6 @@
-import { Api } from "coder/site/src/api/api";
 import { vol } from "memfs";
 import { spawnSync } from "node:child_process";
+import * as path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
 
@@ -12,6 +12,7 @@ import {
 } from "@/remote/connectionSetup";
 import {
 	getGitForWindowsSshConfigPath,
+	getSshHomeDir,
 	validateDeploymentSshOptions,
 } from "@/remote/sshConfig";
 import {
@@ -21,6 +22,7 @@ import {
 import { MementoManager } from "@/storage/mementoManager";
 import { PathResolver } from "@/storage/pathResolver";
 
+import { createTestCoderApi } from "../../mocks/coderApi";
 import { createMockServiceContainer } from "../../mocks/serviceContainer";
 import {
 	createMockLogger,
@@ -107,7 +109,7 @@ describe("session app", () => {
 		version = "2.38.0",
 		sshConfigOptions: Record<string, string> = {},
 	) {
-		const client = new Api();
+		const client = createTestCoderApi({ baseUrl: CLI_AUTH.url });
 		vi.spyOn(client, "getBuildInfo").mockResolvedValue({
 			version,
 			external_url: "",
@@ -195,6 +197,7 @@ describe("session app", () => {
 			sessionApp: "future-editor-next",
 			configFile,
 			sshPath: undefined,
+			signal: undefined,
 		});
 	}
 
@@ -284,6 +287,65 @@ describe("session app", () => {
 		expect(context.userInteraction.getMessageCalls()).toHaveLength(0);
 	});
 
+	describe("shared editor and Agents SSH config", () => {
+		const editorConfig = "/mock/editor/config";
+		const defaultConfig = path.join(getSshHomeDir(), ".ssh", "config");
+		const cliBlock = (option: string) =>
+			`# ---START-CODER---\n# :ssh-option=${option}\n# ---END-CODER---\n`;
+
+		function setupConfigs(defaultOption: string) {
+			const context = createConnectionSetup();
+			context.config.set("remote.SSH.configFile", editorConfig);
+			vol.fromJSON({
+				[editorConfig]: cliBlock("ForwardAgent=no"),
+				[defaultConfig]: defaultOption ? cliBlock(defaultOption) : "",
+			});
+			return context;
+		}
+
+		it.each([
+			{ first: "editor", configFile: editorConfig, expected: "no" },
+			{ first: "Agents", configFile: undefined, expected: "yes" },
+		])(
+			"protects the $first include from a conflicting write",
+			async ({ configFile, expected }) => {
+				const context = setupConfigs("ForwardAgent=yes");
+				await writeConfig(undefined, context, configFile);
+				const paths = new PathResolver("/mock/global", "/mock/log");
+				const shared = paths.getSshConfigPath(SAFE_HOSTNAME, "vscode");
+				const original = vol.readFileSync(shared, "utf8");
+				expect(original).toContain(`ForwardAgent ${expected}`);
+				await expect(
+					writeConfig(
+						undefined,
+						context,
+						configFile ? undefined : editorConfig,
+					),
+				).rejects.toThrow(/conflicting.*coder\.sshConfig/i);
+				expect(vol.readFileSync(shared, "utf8")).toBe(original);
+			},
+		);
+
+		it.each([
+			{ option: "forwardagent=no", settings: [], expected: "no" },
+			{
+				option: "ForwardAgent=yes",
+				settings: ["ForwardAgent no"],
+				expected: "no",
+			},
+			{ option: "", settings: ["ForwardAgent="], expected: undefined },
+		])(
+			"shares compatible CLI option $option with settings $settings",
+			async ({ option, settings, expected }) => {
+				const context = setupConfigs(option);
+				context.config.set("coder.sshConfig", settings);
+				await writeConfig(undefined, context, editorConfig);
+				const config = await writeConfig(undefined, context);
+				expect(config.forwardagent).toBe(expected);
+			},
+		);
+	});
+
 	describe("Git for Windows ssh config", () => {
 		const gitConfig = "/h/.ssh/config";
 
@@ -345,7 +407,7 @@ describe("session app", () => {
 				"/mock/log",
 			).getSshConfigDir();
 			expect(message).toContain(
-				`did not read the Coder SSH config in ${includeDir}`,
+				`The ssh on your PATH did not read the Coder SSH config in ${includeDir}`,
 			);
 			expect(message).toContain(read);
 		},

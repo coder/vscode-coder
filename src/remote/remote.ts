@@ -10,7 +10,6 @@ import {
 import { AuthInterceptor } from "../api/authInterceptor";
 import { CoderApi } from "../api/coderApi";
 import { HttpStatusCode } from "../api/httpStatusCode";
-import { extractAgents } from "../api/models";
 import {
 	CONFIG_CHANGE_DEBOUNCE_MS,
 	watchConfigurationChanges,
@@ -39,13 +38,13 @@ import {
 	parseRemoteAuthority,
 	sshHostOf,
 } from "./authority";
+import { type ConnectionSetup, resolveReadyAgent } from "./connectionSetup";
 import { applySshEnvironment, SSH_PROXY_SETTINGS } from "./environment";
 import { labelFormatterAuthority } from "./labelFormatter";
 import { migrateAuthToSecretsStorage } from "./migration";
 import { getRemoteSshConfigFile, getRemoteSshPath } from "./sshExtension";
 import { applySettingOverrides, buildSshOverrides } from "./sshOverrides";
 import { SshProcessMonitor } from "./sshProcess";
-import { WorkspaceStateMachine } from "./workspaceStateMachine";
 
 import type {
 	Workspace,
@@ -61,8 +60,6 @@ import type { StartupMode } from "../storage/mementoManager";
 import type { PathResolver } from "../storage/pathResolver";
 import type { SecretsManager, SessionAuth } from "../storage/secretsManager";
 import type { ContextManager } from "../vscode/contextManager";
-
-import type { ConnectionSetup } from "./connectionSetup";
 
 export interface RemoteDetails extends vscode.Disposable {
 	safeHostname: string;
@@ -269,25 +266,17 @@ export class Remote {
 			// Store for use in commands.
 			this.commands.remoteWorkspaceClient = workspaceClient;
 
-			const binaryPath = await tracer.phase("cli_resolve", () =>
-				this.connectionSetup.resolveBinary(workspaceClient),
-			);
-
-			const { serverFeatures, cliAuth, sessionApp } = await tracer.phase(
-				"compatibility_check",
-				() =>
-					this.connectionSetup.checkCompatibility({
-						workspaceClient,
-						binaryPath,
-						baseUrl,
-						safeHostname: parts.safeHostname,
-					}),
+			const connection = await this.connectionSetup.prepareConnection(
+				workspaceClient,
+				baseUrl,
+				parts,
+				tracer,
 			);
 			disposables.push(
 				applySshEnvironment(
 					vscode.workspace.getConfiguration(),
 					this.extensionContext.environmentVariableCollection,
-					sessionApp,
+					connection.sessionApp,
 				),
 			);
 
@@ -315,13 +304,12 @@ export class Remote {
 				tracer.markAborted("workspace_not_found");
 				return;
 			}
-			let workspace: Workspace = foundWorkspace;
 
 			// Register before connection so the label still displays!
 			let labelFormatterDisposable = this.registerLabelFormatter(
 				args.remoteAuthority,
-				workspace.owner_name,
-				workspace.name,
+				foundWorkspace.owner_name,
+				foundWorkspace.name,
 			);
 			disposables.push({
 				dispose: () => {
@@ -332,7 +320,7 @@ export class Remote {
 			// Watch the workspace for changes.
 			const monitor = await tracer.phase("workspace_monitor_setup", () =>
 				WorkspaceMonitor.create(
-					workspace,
+					foundWorkspace,
 					workspaceClient,
 					this.serviceContainer,
 				),
@@ -342,37 +330,26 @@ export class Remote {
 				monitor.onChange.event((w) => (this.commands.workspace = w)),
 			);
 
-			// Wait for workspace to be running and agent to be ready
-			this.logger.debug("Starting workspace state machine", {
-				workspace: workspaceName,
-				initialStatus: workspace.latest_build.status,
+			const ready = await tracer.phase("workspace_ready", () =>
+				this.connectionSetup.waitForWorkspaceReady(
+					connection,
+					foundWorkspace,
+					monitor.onChange.event,
+					args.startupMode,
+				),
+			);
+			const { workspace } = ready;
+			const agent = await tracer.phase("agent_resolve", () => {
+				const resolved = resolveReadyAgent(ready);
+				this.logger.info("Workspace ready", {
+					workspace: workspaceName,
+					agent: resolved.name,
+					status: workspace.latest_build.status,
+				});
+				this.commands.workspace = workspace;
+				this.commands.agent = resolved;
+				return resolved;
 			});
-			const stateMachine = new WorkspaceStateMachine(
-				parts,
-				workspaceClient,
-				args.startupMode,
-				binaryPath,
-				serverFeatures,
-				cliAuth,
-				this.serviceContainer,
-			);
-			disposables.push(stateMachine);
-
-			try {
-				workspace = await tracer.phase("workspace_ready", () =>
-					this.connectionSetup.waitForWorkspaceReady(
-						workspace,
-						monitor,
-						stateMachine,
-					),
-				);
-			} finally {
-				stateMachine.dispose();
-			}
-
-			const agent = await tracer.phase("agent_resolve", () =>
-				this.resolveAgent(context, workspace, stateMachine),
-			);
 
 			// Lets the monitor start notifying about state changes.
 			monitor.markInitialSetupComplete(agent.id);
@@ -385,12 +362,8 @@ export class Remote {
 
 			const computedSshProperties = await tracer.phase("ssh_config_write", () =>
 				this.connectionSetup.writeSshConfig({
-					parts: context.parts,
-					workspaceClient,
-					binaryPath,
+					...connection,
 					logDir,
-					cliAuth,
-					sessionApp,
 					// -F skips /etc/ssh/ssh_config, so use it only when Remote-SSH does.
 					configFile: getRemoteSshConfigFile(),
 					sshPath: getRemoteSshPath(),
@@ -585,31 +558,6 @@ export class Remote {
 					throw error;
 			}
 		}
-	}
-
-	private resolveAgent(
-		context: RemoteSetupContext,
-		workspace: Workspace,
-		stateMachine: WorkspaceStateMachine,
-	): WorkspaceAgent {
-		const agents = extractAgents(workspace.latest_build.resources);
-		const agent = agents.find(
-			(agent) => agent.id === stateMachine.getAgentId(),
-		);
-
-		if (!agent) {
-			throw new Error("Failed to get workspace or agent from state machine");
-		}
-
-		this.logger.info("Workspace ready", {
-			workspace: context.workspaceName,
-			agent: agent.name,
-			status: workspace.latest_build.status,
-		});
-
-		this.commands.workspace = workspace;
-		this.commands.agent = agent;
-		return agent;
 	}
 
 	private showSessionExpiredDialog(context: RemoteSetupContext) {

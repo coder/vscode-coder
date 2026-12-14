@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 
 import { toRemoteAuthority } from "../remote/authority";
+import { getRemoteSshExtension } from "../remote/sshExtension";
 import { vscodeProposed } from "../vscode/proposed";
 import {
 	AgentTreeItem,
@@ -38,6 +39,7 @@ import type {
 } from "../instrumentation/workspaceOpen";
 import type { Logger } from "../logging/logger";
 import type { MementoManager } from "../storage/mementoManager";
+import type { ContextManager } from "../vscode/contextManager";
 import type {
 	DuplicateWorkspaceIpc,
 	PongMessage,
@@ -48,6 +50,7 @@ interface OpenOptions extends WorkspaceLookup, FolderOptions {
 }
 
 export class EditorWorkspaceOpen {
+	private readonly context: ContextManager;
 	private readonly logger: Logger;
 	private readonly mementoManager: MementoManager;
 	private readonly duplicateWorkspaceIpc: DuplicateWorkspaceIpc;
@@ -55,9 +58,13 @@ export class EditorWorkspaceOpen {
 	public constructor(
 		services: ServiceContainer,
 		private readonly client: CoderApi,
-		private readonly picker: WorkspacePicker,
+		private readonly picker: Pick<
+			WorkspacePicker,
+			"selectForOpen" | "selectAgent"
+		>,
 		private readonly telemetry: WorkspaceOpenTelemetry,
 	) {
+		this.context = services.getContextManager();
 		this.logger = services.getLogger();
 		this.mementoManager = services.getMementoManager();
 		this.duplicateWorkspaceIpc = services.getDuplicateWorkspaceIpc();
@@ -178,6 +185,7 @@ export class EditorWorkspaceOpen {
 		localWorkspaceFolder: string,
 		localConfigFile: string,
 	): Promise<void> {
+		this.requireRemoteSsh("devcontainer");
 		const baseUrl = requireBaseUrl(this.client);
 
 		const remoteAuthority = toRemoteAuthority(
@@ -225,6 +233,7 @@ export class EditorWorkspaceOpen {
 		options: FolderOptions,
 		telemetry: WorkspaceOpenTrace,
 	): Promise<boolean> {
+		this.requireRemoteSsh("workspace");
 		const { workspace, agent } = selection;
 		const authority = workspaceAuthority(baseUrl, selection);
 		const { folders, entries } = await recentlyOpened(this.logger);
@@ -263,6 +272,22 @@ export class EditorWorkspaceOpen {
 		);
 		telemetry.handoff("empty_window");
 		return true;
+	}
+
+	private requireRemoteSsh(target: "workspace" | "devcontainer"): void {
+		if (getRemoteSshExtension()) return;
+		if (
+			target === "workspace" &&
+			this.context.get("coder.agentsWindowSupported") &&
+			this.context.get("coder.authenticated")
+		) {
+			throw new Error(
+				'Run "Coder: Open Workspace in Agents Window" from the Command Palette. To open the workspace in the editor, install or enable Remote SSH.',
+			);
+		}
+		throw new Error(
+			"Install or enable a Remote SSH extension in the editor to open a Coder workspace.",
+		);
 	}
 
 	private async openRemoteFolder(folder: vscode.Uri): Promise<void> {

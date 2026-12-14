@@ -11,7 +11,10 @@ import {
 	streamBuildLogs,
 	streamAgentLogs,
 } from "@/api/workspace";
-import { WorkspaceStateMachine } from "@/remote/workspaceStateMachine";
+import {
+	WorkspaceStartCancelledError,
+	WorkspaceStateMachine,
+} from "@/remote/workspaceStateMachine";
 import { maybeAskAgent } from "@/ui/prompts";
 
 import {
@@ -111,17 +114,24 @@ function setup(
 	const progress = new MockProgress<{ message?: string }>();
 	const userInteraction = new MockUserInteraction();
 	const sm = new WorkspaceStateMachine(
-		DEFAULT_PARTS,
-		{} as CoderApi,
-		startupMode,
-		"/usr/bin/coder",
-		{ tasks: false, onSuccessBuild: true, customSessionAppNames: true },
 		{
-			store: "cli",
-			url: "https://test.coder.com",
-			useKeyring: false,
-			refuseRedirects: false,
+			parts: DEFAULT_PARTS,
+			workspaceClient: {} as CoderApi,
+			binaryPath: "/usr/bin/coder",
+			serverFeatures: {
+				tasks: false,
+				onSuccessBuild: true,
+				customSessionAppNames: true,
+			},
+			cliAuth: {
+				store: "cli",
+				url: "https://test.coder.com",
+				useKeyring: false,
+				refuseRedirects: false,
+			},
+			signal: undefined,
 		},
+		startupMode,
 		createMockServiceContainer({ telemetry, logger: createMockLogger() }),
 	);
 	return { sm, progress, userInteraction };
@@ -298,6 +308,9 @@ describe("WorkspaceStateMachine", () => {
 			const ws = createWorkspace({ latest_build: { status: "stopped" } });
 
 			expect(await sm.processWorkspace(ws, progress)).toBe(false);
+			expect(userInteraction.getMessageCalls()[0].options?.useCustom).not.toBe(
+				true,
+			);
 			expect(startWorkspace).toHaveBeenCalledOnce();
 			expect(updateWorkspace).not.toHaveBeenCalled();
 		});
@@ -341,7 +354,7 @@ describe("WorkspaceStateMachine", () => {
 			const ws = createWorkspace({ latest_build: { status: "stopped" } });
 
 			await expect(sm.processWorkspace(ws, progress)).rejects.toThrow(
-				"Workspace start cancelled",
+				WorkspaceStartCancelledError,
 			);
 		});
 	});

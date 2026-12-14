@@ -2,10 +2,12 @@ import { isAxiosError } from "axios";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import * as semver from "semver";
 import * as vscode from "vscode";
 
 import { HttpStatusCode } from "../api/httpStatusCode";
+import { findAgent } from "../api/models";
 import { version as cliVersion } from "../cli/cliExec";
 import {
 	escapeCommandArg,
@@ -13,7 +15,7 @@ import {
 	escapeProxyCommandPath,
 	lowercase,
 } from "../common/strings";
-import { raceWithAbort } from "../error/abort";
+import { raceWithAbort, throwIfAborted } from "../error/abort";
 import { toError } from "../error/normalize";
 import {
 	cliFeatureSet,
@@ -33,6 +35,7 @@ import { SESSION_TYPE_ENV } from "./environment";
 import {
 	getGitForWindowsSshConfigPath,
 	getSshHomeDir,
+	hasCoderSshInclude,
 	includeCoderSshConfig,
 	type SshValues,
 	mergeSshConfigValues,
@@ -42,6 +45,7 @@ import {
 	validateDeploymentSshOptions,
 	writeCoderSshConfig,
 } from "./sshConfig";
+import { getRemoteSshConfigFile } from "./sshExtension";
 import {
 	computeSshProperties,
 	resolveSshProperties,
@@ -49,18 +53,24 @@ import {
 	type SshProperties,
 } from "./sshSupport";
 import { createManagedPermissions } from "./windowsAcl";
+import {
+	type WorkspaceConnection,
+	WorkspaceStateMachine,
+} from "./workspaceStateMachine";
 
 import type { Api } from "coder/site/src/api/api";
-import type { Workspace } from "coder/site/src/api/typesGenerated";
+import type {
+	Workspace,
+	WorkspaceAgent,
+} from "coder/site/src/api/typesGenerated";
 
+import type { CoderApi } from "../api/coderApi";
 import type { CliManager } from "../cli/cliManager";
 import type { ServiceContainer } from "../container";
+import type { ConnectionTrace } from "../instrumentation/remoteSetup";
 import type { Logger } from "../logging/logger";
-import type { MementoManager } from "../storage/mementoManager";
+import type { MementoManager, StartupMode } from "../storage/mementoManager";
 import type { PathResolver } from "../storage/pathResolver";
-import type { WorkspaceMonitor } from "../workspace/workspaceMonitor";
-
-import type { WorkspaceStateMachine } from "./workspaceStateMachine";
 
 /** Git's home may be an unreachable share; don't stall the connect on it. */
 const GIT_SSH_CONFIG_TIMEOUT_MS = 5_000;
@@ -71,12 +81,25 @@ export interface Compatibility {
 	sessionApp: string;
 }
 
-export interface SshConfigOptions {
-	workspaceClient: Api;
-	parts: AuthorityParts;
-	binaryPath: string;
+interface ReadyWorkspace {
+	readonly workspace: Workspace;
+	readonly agentId: string | undefined;
+}
+
+/** Resolve against the final build, since starting a workspace can replace its agents. */
+export function resolveReadyAgent({
+	workspace,
+	agentId,
+}: ReadyWorkspace): WorkspaceAgent {
+	const agent = agentId ? findAgent(workspace, agentId) : undefined;
+	if (!agent) {
+		throw new Error("Failed to get workspace or agent from state machine");
+	}
+	return agent;
+}
+
+interface SshConfigOptions extends Omit<WorkspaceConnection, "serverFeatures"> {
 	logDir: string;
-	cliAuth: CliAuth;
 	sessionApp: string;
 	/** Passed to ssh as `-F`; undefined uses `~/.ssh/config`. */
 	configFile: string | undefined;
@@ -96,7 +119,7 @@ export class ConnectionSetup {
 	private readonly mementoManager: MementoManager;
 
 	public constructor(
-		serviceContainer: ServiceContainer,
+		private readonly serviceContainer: ServiceContainer,
 		private readonly extensionMode: vscode.ExtensionMode,
 	) {
 		this.logger = serviceContainer.getLogger();
@@ -105,7 +128,30 @@ export class ConnectionSetup {
 		this.mementoManager = serviceContainer.getMementoManager();
 	}
 
-	public async resolveBinary(workspaceClient: Api): Promise<string> {
+	/** Resolve the CLI and capabilities once for workspace startup and SSH. */
+	public async prepareConnection(
+		workspaceClient: CoderApi,
+		baseUrl: string,
+		parts: AuthorityParts,
+		trace: ConnectionTrace,
+		signal?: AbortSignal,
+	): Promise<WorkspaceConnection & Compatibility> {
+		const binaryPath = await trace.phase("cli_resolve", () =>
+			this.resolveBinary(workspaceClient),
+		);
+		throwIfAborted(signal);
+		const compatibility = await trace.phase("compatibility_check", () =>
+			this.checkCompatibility({
+				workspaceClient,
+				binaryPath,
+				baseUrl,
+				safeHostname: parts.safeHostname,
+			}),
+		);
+		return { workspaceClient, parts, binaryPath, ...compatibility, signal };
+	}
+
+	private async resolveBinary(workspaceClient: Api): Promise<string> {
 		if (this.extensionMode === vscode.ExtensionMode.Production) {
 			return this.cliManager.fetchBinary(workspaceClient);
 		}
@@ -161,9 +207,36 @@ export class ConnectionSetup {
 	}
 
 	public async waitForWorkspaceReady(
+		connection: WorkspaceConnection,
 		workspace: Workspace,
-		monitor: WorkspaceMonitor,
+		onChange: vscode.Event<Workspace>,
+		startupMode: StartupMode,
+	): Promise<ReadyWorkspace> {
+		const { signal } = connection;
+		const stateMachine = new WorkspaceStateMachine(
+			connection,
+			startupMode,
+			this.serviceContainer,
+		);
+		try {
+			const ready = await this.waitForReadyState(
+				workspace,
+				onChange,
+				stateMachine,
+				signal,
+			);
+			throwIfAborted(signal);
+			return { workspace: ready, agentId: stateMachine.getAgentId() };
+		} finally {
+			stateMachine.dispose();
+		}
+	}
+
+	private async waitForReadyState(
+		workspace: Workspace,
+		onChange: vscode.Event<Workspace>,
 		stateMachine: WorkspaceStateMachine,
+		signal: AbortSignal | undefined,
 	): Promise<Workspace> {
 		return vscodeProposed.window.withProgress(
 			{
@@ -172,45 +245,30 @@ export class ConnectionSetup {
 				title: "Connecting to workspace",
 			},
 			async (progress) => {
-				let inProgress = false;
-				let pendingWorkspace: Workspace | null = null;
-
-				return new Promise<Workspace>((resolve, reject) => {
-					const processWorkspace = async (w: Workspace) => {
-						if (inProgress) {
-							// Process one workspace at a time, keeping only the last
-							pendingWorkspace = w;
-							return;
-						}
-
-						inProgress = true;
-						try {
-							pendingWorkspace = null;
-
-							const isReady = await stateMachine.processWorkspace(w, progress);
-							if (isReady) {
-								subscription.dispose();
-								resolve(stateMachine.getWorkspace() ?? w);
-								return;
-							}
-						} catch (error: unknown) {
-							subscription.dispose();
-							reject(toError(error));
-							return;
-						} finally {
-							inProgress = false;
-						}
-
-						if (pendingWorkspace) {
-							void processWorkspace(pendingWorkspace);
-						}
-					};
-
-					void processWorkspace(workspace);
-					const subscription = monitor.onChange.event((w) => {
-						void processWorkspace(w);
-					});
+				// While a build or prompt is in progress, only the latest snapshot matters.
+				let latest = workspace;
+				let changed = Promise.withResolvers<void>();
+				const subscription = onChange((updated) => {
+					latest = updated;
+					changed.resolve();
 				});
+				const wait = <T>(promise: Promise<T>) =>
+					signal ? raceWithAbort(promise, signal) : promise;
+				try {
+					while (true) {
+						throwIfAborted(signal);
+						const current = latest;
+						if (await wait(stateMachine.processWorkspace(current, progress))) {
+							return stateMachine.getWorkspace() ?? current;
+						}
+						await wait(changed.promise);
+						changed = Promise.withResolvers<void>();
+					}
+				} catch (error) {
+					throw toError(error);
+				} finally {
+					subscription.dispose();
+				}
 			},
 		);
 	}
@@ -248,12 +306,13 @@ export class ConnectionSetup {
 		sessionApp,
 		configFile,
 		sshPath,
+		signal,
 	}: SshConfigOptions): Promise<SshProperties> {
 		// Taken from the authority, so a legacy host keeps working.
 		const { hostPrefix, safeHostname, sshHost } = parts;
 		// The user's config gains one shared include.
-		const userConfigPath =
-			configFile ?? path.join(getSshHomeDir(), ".ssh", "config");
+		const defaultConfigPath = path.join(getSshHomeDir(), ".ssh", "config");
+		const userConfigPath = configFile ?? defaultConfigPath;
 		// The CLI writes its block to the user's config, so read it from there.
 		const configSshOptions = parseCoderSshOptions(
 			await readSshConfig(userConfigPath),
@@ -264,8 +323,20 @@ export class ConnectionSetup {
 			.get<string[]>("sshConfig", []);
 		const userConfig = parseSshConfig(userConfigSsh);
 
+		const otherConfigPath = configFile
+			? defaultConfigPath
+			: getRemoteSshConfigFile();
+		if (otherConfigPath && otherConfigPath !== userConfigPath) {
+			await this.checkSharedSshOptions(
+				otherConfigPath,
+				configSshOptions,
+				userConfig,
+			);
+		}
+
 		let deploymentSshConfig = {};
 		try {
+			throwIfAborted(signal);
 			const deploymentConfig = await workspaceClient.getDeploymentSSHConfig();
 			const { options, ignored } = validateDeploymentSshOptions(
 				deploymentConfig.ssh_config_options,
@@ -344,6 +415,7 @@ export class ConnectionSetup {
 
 		// One file per (host prefix, deployment). Write it before including it,
 		// so the include never dangles.
+		throwIfAborted(signal);
 		const coderConfigText = await writeCoderSshConfig(
 			{
 				path: this.pathResolver.getSshConfigPath(
@@ -382,7 +454,7 @@ export class ConnectionSetup {
 			return await resolveSshProperties(sshPath, parts.sshHost, configFile);
 		} catch (error) {
 			if (error instanceof SshProxyCommandMissingError) {
-				this.warnCoderSshConfigNotRead(include.dir, error.configFiles);
+				this.warnCoderSshConfigNotRead(sshPath, include.dir, error.configFiles);
 			}
 			this.logger.warn("ssh -G failed, parsing the SSH config instead", error);
 			return computeSshProperties(
@@ -392,15 +464,51 @@ export class ConnectionSetup {
 		}
 	}
 
-	/** Remote-SSH's ssh ran but missed the include, so the connection will fail. */
+	/** An existing include consumes the same wildcard host on its next connection. */
+	private async checkSharedSshOptions(
+		otherConfigPath: string,
+		cliOptions: Record<string, string>,
+		settings: Record<string, string>,
+	): Promise<void> {
+		const otherConfig = await readSshConfig(otherConfigPath);
+		if (!hasCoderSshInclude(otherConfig)) {
+			return;
+		}
+
+		const effectiveOptions = (options: Record<string, string>) => {
+			// Keep explicit removals even when the merge drops the matching key.
+			const merged = mergeSshConfigValues(options, settings);
+			const effective = new Map<string, string>();
+			for (const source of [options, settings, merged]) {
+				for (const [key, value] of Object.entries(source)) {
+					effective.set(lowercase(key), value);
+				}
+			}
+			return effective;
+		};
+		if (
+			!isDeepStrictEqual(
+				effectiveOptions(cliOptions),
+				effectiveOptions(parseCoderSshOptions(otherConfig)),
+			)
+		) {
+			throw new Error(
+				'The editor and Agents window share a Coder SSH host but have conflicting CLI SSH options. Match the "coder config-ssh" options in the default and Remote-SSH config files or override them in "coder.sshConfig".',
+			);
+		}
+	}
+
+	/** ssh ran but missed the include, so the connection will fail. */
 	private warnCoderSshConfigNotRead(
+		sshPath: string | undefined,
 		includeDir: string,
 		configFiles: string[],
 	): void {
+		const ssh = sshPath ? `The ssh at ${sshPath}` : "The ssh on your PATH";
 		const read = configFiles.join(", ") || "no SSH config";
 		void vscode.window.showWarningMessage(
 			escapeNotificationLinks(
-				`Remote-SSH's ssh did not read the Coder SSH config in ${includeDir}, so it cannot reach Coder workspaces. It read ${read}. Check which ssh Remote-SSH uses and its home directory.`,
+				`${ssh} did not read the Coder SSH config in ${includeDir}, so it cannot reach Coder workspaces. It read ${read}. Check which ssh runs and which home directory it uses.`,
 			),
 		);
 	}
