@@ -13,14 +13,14 @@ import { CALLBACK_PATH } from "../oauth/constants";
 import { maybeAskUrl } from "../ui/prompts";
 import { vscodeProposed } from "../vscode/proposed";
 
-import type { Commands } from "../commands";
+import type { EditorWorkspaceOpen } from "../command/editorWorkspaceOpen";
 import type { ServiceContainer } from "../container";
 import type { DeploymentManager } from "../deployment/deploymentManager";
 
 interface UriHandlerDeps {
 	serviceContainer: ServiceContainer;
 	deploymentManager: Pick<DeploymentManager, "setDeployment">;
-	commands: Pick<Commands, "open" | "openDevContainer">;
+	editor: Pick<EditorWorkspaceOpen, "open" | "openDevContainer">;
 }
 
 interface UriRouteContext extends UriHandlerDeps {
@@ -130,7 +130,7 @@ function summarizeUri(uri: vscode.Uri): Record<string, string | boolean> {
 }
 
 async function handleOpen(ctx: UriRouteContext): Promise<void> {
-	const { params, serviceContainer, deploymentManager, commands } = ctx;
+	const { params, serviceContainer, deploymentManager, editor } = ctx;
 
 	const { owner, workspace } = getWorkspaceParams(params);
 	const agentParam = params.get("agent");
@@ -142,7 +142,7 @@ async function handleOpen(ctx: UriRouteContext): Promise<void> {
 
 	await setupDeployment("open", params, serviceContainer, deploymentManager);
 
-	await commands.open({
+	await editor.open({
 		workspaceOwner: owner,
 		workspaceName: workspace,
 		agentName: agent,
@@ -154,7 +154,7 @@ async function handleOpen(ctx: UriRouteContext): Promise<void> {
 }
 
 async function handleOpenDevContainer(ctx: UriRouteContext): Promise<void> {
-	const { params, serviceContainer, deploymentManager, commands } = ctx;
+	const { params, serviceContainer, deploymentManager, editor } = ctx;
 
 	const { owner, workspace } = getWorkspaceParams(params);
 	const agent = validateAgentName(getRequiredParam(params, "agent"));
@@ -176,7 +176,7 @@ async function handleOpenDevContainer(ctx: UriRouteContext): Promise<void> {
 		deploymentManager,
 	);
 
-	await commands.openDevContainer(
+	await editor.openDevContainer(
 		owner,
 		workspace,
 		agent,
