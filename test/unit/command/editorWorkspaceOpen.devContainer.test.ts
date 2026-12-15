@@ -57,6 +57,9 @@ describe("openDevContainer", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		useEditor("cursor");
+		vi.mocked(vscode.extensions.getExtension).mockReturnValue({
+			id: "anysphere.remote-ssh",
+		} as vscode.Extension<unknown>);
 	});
 
 	// How the two hosts are chosen between is covered in openWorkspace; these

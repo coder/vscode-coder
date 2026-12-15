@@ -135,6 +135,8 @@ function toAgentIdentifier(resolved: SelectedWorkspace): string {
 		: resolved.workspaceId;
 }
 
+// Register workspace opening separately in extension.ts. The editor delegates
+// the connection to Remote SSH, but Agents needs SSH set up before handoff.
 export class Commands {
 	private readonly logger: Logger;
 	private readonly pathResolver: PathResolver;

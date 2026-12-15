@@ -31,7 +31,7 @@ describe("NotifiableError", () => {
 		await new TestError("boom").showNotification(title, { modal });
 		expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
 			message,
-			{ modal: modal ?? false, useCustom: modal ?? false, detail: "boom" },
+			{ modal: modal ?? false, useCustom: false, detail: "boom" },
 			"Action",
 		);
 	});

@@ -10,6 +10,7 @@ import {
 import { createTestEditor } from "../../mocks/commands";
 import {
 	MockConfigurationProvider,
+	MockContextManager,
 	mockRecentlyOpened,
 	openedAuthority,
 	useEditor,
@@ -97,7 +98,35 @@ describe("openWorkspace", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		useEditor("cursor");
+		vi.mocked(vscode.extensions.getExtension).mockReturnValue({
+			id: "anysphere.remote-ssh",
+		} as vscode.Extension<unknown>);
 	});
+
+	it.each([
+		{ supported: true, authenticated: true, suggestAgents: true },
+		{ supported: false, authenticated: true, suggestAgents: false },
+		{ supported: true, authenticated: false, suggestAgents: false },
+	])(
+		"suggests the Agents command only when available ($supported, $authenticated)",
+		async ({ supported, authenticated, suggestAgents }) => {
+			vi.mocked(vscode.extensions.getExtension).mockReturnValue(undefined);
+			const context = new MockContextManager();
+			context.set("coder.agentsWindowSupported", supported);
+			context.set("coder.authenticated", authenticated);
+			const open = openFromSidebar([], {
+				services: { getContextManager: context },
+			});
+			await expect(open).rejects.toThrow("Remote SSH");
+			const command = "Coder: Open Workspace in Agents Window";
+			if (suggestAgents) {
+				await expect(open).rejects.toThrow(command);
+			} else {
+				await expect(open).rejects.not.toThrow(command);
+			}
+			expect(openedAuthority()).toBeUndefined();
+		},
+	);
 
 	interface RecentCase {
 		label: string;
@@ -160,6 +189,9 @@ describe("opening a workspace that is open in another window", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		useEditor("cursor");
+		vi.mocked(vscode.extensions.getExtension).mockReturnValue({
+			id: "anysphere.remote-ssh",
+		} as vscode.Extension<unknown>);
 	});
 
 	async function openFromWindow({

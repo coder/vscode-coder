@@ -10,6 +10,7 @@ import * as vscode from "vscode";
 import { AnnouncementManager } from "./announcements/manager";
 import { AuthInterceptor } from "./api/authInterceptor";
 import { CoderApi } from "./api/coderApi";
+import { AgentsWindowOpen } from "./command/agentsWindowOpen";
 import { EditorWorkspaceOpen } from "./command/editorWorkspaceOpen";
 import { WorkspacePicker } from "./command/workspacePicker";
 import { Commands } from "./commands";
@@ -30,7 +31,8 @@ import { ConnectionSetup } from "./remote/connectionSetup";
 import { Remote } from "./remote/remote";
 import { getRemoteSshExtension } from "./remote/sshExtension";
 import { registerUriHandler } from "./uri/uriHandler";
-import { initVscodeProposed } from "./vscode/proposed";
+import { canOpenAgentsWindow } from "./vscode/agentsWindow";
+import { initVscodeProposed, vscodeProposed } from "./vscode/proposed";
 import { TasksPanelProvider } from "./webviews/tasks/tasksPanelProvider";
 import { WorkspaceActionRunner } from "./webviews/workspaces/workspaceActionRunner";
 import { WorkspacesPanelProvider } from "./webviews/workspaces/workspacesPanelProvider";
@@ -72,23 +74,14 @@ async function doActivate(
 
 	const remoteSshExtension = getRemoteSshExtension();
 
-	let vscodeProposed: typeof vscode = vscode;
-
 	if (remoteSshExtension) {
 		const extensionRequire = createRequire(
 			path.join(remoteSshExtension.extensionPath, "package.json"),
 		);
-		vscodeProposed = extensionRequire("vscode") as typeof vscode;
-	} else {
-		vscode.window.showErrorMessage(
-			"Remote SSH extension not found, this may not work as expected.\n" +
-				// NB should we link to documentation or marketplace?
-				"Please install your choice of Remote SSH extension from the VS Code Marketplace.",
-		);
+		initVscodeProposed(extensionRequire("vscode") as typeof vscode);
 	}
-
-	// Initialize the global vscodeProposed module for use throughout the extension
-	initVscodeProposed(vscodeProposed);
+	const currentAuthority =
+		remoteSshExtension && vscodeProposed.env.remoteAuthority;
 
 	const output = serviceContainer.getLogger();
 	const mementoManager = serviceContainer.getMementoManager();
@@ -99,9 +92,6 @@ async function doActivate(
 
 	// Migrate auth storage from old flat format to new label-based format
 	await migrateAuthStorage(serviceContainer);
-
-	// Clear and capture the startup mode before anything else.
-	const startupMode = await mementoManager.getAndClearStartupMode();
 
 	const deployment = await secretsManager.getCurrentDeployment();
 	if (deployment) {
@@ -198,6 +188,9 @@ async function doActivate(
 		contextManager.set("coder.tasksSupported", supported);
 	};
 	void updateTasksSupported();
+	void canOpenAgentsWindow().then((supported) =>
+		contextManager.set("coder.agentsWindowSupported", supported),
+	);
 
 	ctx.subscriptions.push(
 		deploymentManager.session.onDidChange(() => {
@@ -224,6 +217,14 @@ async function doActivate(
 		client,
 		picker,
 		openTelemetry,
+	);
+	const agentsWindow = new AgentsWindowOpen(
+		serviceContainer,
+		client,
+		picker,
+		openTelemetry,
+		deploymentManager.session,
+		connectionSetup,
 	);
 
 	// Placeholder tree view for the coderTasks container when not authenticated.
@@ -371,6 +372,10 @@ async function doActivate(
 	);
 	commandManager.register("coder.open", editor.open.bind(editor));
 	commandManager.register(
+		"coder.openInAgentsWindow",
+		agentsWindow.open.bind(agentsWindow),
+	);
+	commandManager.register(
 		"coder.openDevContainer",
 		editor.openDevContainer.bind(editor),
 	);
@@ -457,7 +462,6 @@ async function doActivate(
 	const duplicateWorkspaceIpc = serviceContainer.getDuplicateWorkspaceIpc();
 	ctx.subscriptions.push(
 		duplicateWorkspaceIpc.onRequest(async (msg) => {
-			const currentAuthority = vscodeProposed.env.remoteAuthority;
 			if (!currentAuthority) {
 				return;
 			}
@@ -490,11 +494,11 @@ async function doActivate(
 	// after the Coder extension is installed, instead of throwing a fatal error
 	// (this would require the user to uninstall the Coder extension and
 	// reinstall after installing the remote SSH extension, which is annoying)
-	if (remoteSshExtension && vscodeProposed.env.remoteAuthority) {
+	if (remoteSshExtension && currentAuthority) {
 		try {
 			const details = await remote.setup(
-				vscodeProposed.env.remoteAuthority,
-				startupMode,
+				currentAuthority,
+				await mementoManager.getAndClearStartupMode(),
 				remoteSshExtension.id,
 			);
 			if (details) {
