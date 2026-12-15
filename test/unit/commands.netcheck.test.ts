@@ -1,16 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
 
-import { Commands } from "@/commands";
 import { toSafeHost } from "@/common/url";
 
 import { createTestCoderApi } from "../mocks/coderApi";
+import { createTestCommands } from "../mocks/commands";
 import { createTelemetryHarness } from "../mocks/telemetry";
-import { createMockLogger, MockUserInteraction } from "../mocks/testHelpers";
-
-import type { ServiceContainer } from "@/container";
-import type { DeploymentManager } from "@/deployment/deploymentManager";
-import type { NetcheckPanelFactory } from "@/webviews/netcheck/netcheckPanelFactory";
+import { MockUserInteraction } from "../mocks/testHelpers";
 
 vi.mock("@/workspace/workspacesProvider", () => ({
 	AgentTreeItem: class {},
@@ -22,24 +18,10 @@ function setup(options: { extensionBaseUrl?: string } = {}) {
 	new MockUserInteraction();
 	const { sink, service } = createTelemetryHarness();
 
-	const serviceContainer = {
-		getTelemetryService: () => service,
-		getLogger: () => createMockLogger(),
-		getPathResolver: () => ({}),
-		getMementoManager: () => ({}),
-		getSecretsManager: () => ({}),
-		getCliManager: () => ({}),
-		getLoginCoordinator: () => ({}),
-		getDuplicateWorkspaceIpc: () => ({}),
-		getSpeedtestPanelFactory: () => ({}),
-		getNetcheckPanelFactory: () => ({}) as NetcheckPanelFactory,
-	} as unknown as ServiceContainer;
-
-	const commands = new Commands(
-		serviceContainer,
-		createTestCoderApi({ baseUrl: options.extensionBaseUrl }),
-		{} as DeploymentManager,
-	);
+	const commands = createTestCommands({
+		baseUrl: options.extensionBaseUrl,
+		services: { getTelemetryService: service },
+	});
 
 	return { commands, sink };
 }
