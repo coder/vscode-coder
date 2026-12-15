@@ -10,6 +10,7 @@ import {
 	streamAgentLogs,
 	streamBuildLogs,
 } from "../api/workspace";
+import { throwIfAborted } from "../error/abort";
 import { errToStr } from "../error/normalize";
 import { WorkspaceOperationTelemetry } from "../instrumentation/workspace";
 import { maybeAskAgent } from "../ui/prompts";
@@ -40,6 +41,7 @@ export interface WorkspaceConnection {
 	readonly binaryPath: string;
 	readonly serverFeatures: ServerFeatureSet;
 	readonly cliAuth: CliAuth;
+	readonly signal: AbortSignal | undefined;
 }
 
 /**
@@ -83,6 +85,7 @@ export class WorkspaceStateMachine implements vscode.Disposable {
 		workspace: Workspace,
 		progress: vscode.Progress<{ message?: string }>,
 	): Promise<boolean> {
+		throwIfAborted(this.connection.signal);
 		const current = this.workspace?.latest_build;
 		// Snapshots taken before the build we posted are stale.
 		if (current && workspace.latest_build.build_number < current.build_number) {
@@ -131,6 +134,7 @@ export class WorkspaceStateMachine implements vscode.Disposable {
 						workspaceName,
 						workspace.outdated,
 					);
+					throwIfAborted(this.connection.signal);
 					if (!choice) {
 						throw new Error(`Workspace start cancelled`);
 					}
@@ -286,7 +290,9 @@ export class WorkspaceStateMachine implements vscode.Disposable {
 	}
 
 	private buildCliContext(workspace: Workspace) {
+		throwIfAborted(this.connection.signal);
 		return {
+			signal: this.connection.signal,
 			restClient: this.connection.workspaceClient,
 			auth: this.connection.cliAuth,
 			binPath: this.connection.binaryPath,
@@ -341,6 +347,7 @@ export class WorkspaceStateMachine implements vscode.Disposable {
 			this.logger.info(`${workspaceName} update initiated`);
 			return updated;
 		} catch (error) {
+			throwIfAborted(this.connection.signal);
 			if (error instanceof WorkspaceUpdateCancelledError) {
 				this.logger.info(
 					`Update cancelled for ${workspaceName}; continuing with the existing version.`,

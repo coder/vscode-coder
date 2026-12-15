@@ -195,6 +195,7 @@ describe("session app", () => {
 			sessionApp: "future-editor-next",
 			configFile,
 			sshPath: undefined,
+			signal: undefined,
 		});
 	}
 

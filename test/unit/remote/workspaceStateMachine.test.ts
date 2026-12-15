@@ -106,6 +106,7 @@ function runningWorkspace(
 function setup(
 	startupMode: StartupMode = "start",
 	telemetry?: TelemetryService,
+	signal?: AbortSignal,
 ) {
 	enableLocalTelemetry();
 	const progress = new MockProgress<{ message?: string }>();
@@ -126,6 +127,7 @@ function setup(
 				useKeyring: false,
 				refuseRedirects: false,
 			},
+			signal,
 		},
 		startupMode,
 		createMockServiceContainer({ telemetry, logger: createMockLogger() }),
@@ -296,6 +298,18 @@ describe("WorkspaceStateMachine", () => {
 			expect(updateWorkspace).not.toHaveBeenCalled();
 			expect(startWorkspace).toHaveBeenCalledOnce();
 			expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
+		});
+
+		it("does not start once aborted", async () => {
+			const abort = new AbortController();
+			abort.abort();
+			const { sm, progress } = setup("start", undefined, abort.signal);
+			const ws = createWorkspace({ latest_build: { status: "stopped" } });
+
+			await expect(sm.processWorkspace(ws, progress)).rejects.toMatchObject({
+				name: "AbortError",
+			});
+			expect(startWorkspace).not.toHaveBeenCalled();
 		});
 
 		it("prompts user when mode is 'none' and user picks 'Start'", async () => {

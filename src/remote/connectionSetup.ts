@@ -14,7 +14,7 @@ import {
 	escapeProxyCommandPath,
 	lowercase,
 } from "../common/strings";
-import { raceWithAbort } from "../error/abort";
+import { raceWithAbort, throwIfAborted } from "../error/abort";
 import { toError } from "../error/normalize";
 import {
 	cliFeatureSet,
@@ -131,10 +131,12 @@ export class ConnectionSetup {
 		baseUrl: string,
 		parts: AuthorityParts,
 		trace: ConnectionTrace,
+		signal?: AbortSignal,
 	): Promise<WorkspaceConnection & Compatibility> {
 		const binaryPath = await trace.phase("cli_resolve", () =>
 			this.resolveBinary(workspaceClient),
 		);
+		throwIfAborted(signal);
 		const compatibility = await trace.phase("compatibility_check", () =>
 			this.checkCompatibility({
 				workspaceClient,
@@ -143,7 +145,7 @@ export class ConnectionSetup {
 				safeHostname: parts.safeHostname,
 			}),
 		);
-		return { workspaceClient, parts, binaryPath, ...compatibility };
+		return { workspaceClient, parts, binaryPath, ...compatibility, signal };
 	}
 
 	private async resolveBinary(workspaceClient: Api): Promise<string> {
@@ -207,6 +209,7 @@ export class ConnectionSetup {
 		onChange: vscode.Event<Workspace>,
 		startupMode: StartupMode,
 	): Promise<ReadyWorkspace> {
+		const { signal } = connection;
 		const stateMachine = new WorkspaceStateMachine(
 			connection,
 			startupMode,
@@ -217,7 +220,9 @@ export class ConnectionSetup {
 				workspace,
 				onChange,
 				stateMachine,
+				signal,
 			);
+			throwIfAborted(signal);
 			return { workspace: ready, agentId: stateMachine.getAgentId() };
 		} finally {
 			stateMachine.dispose();
@@ -228,6 +233,7 @@ export class ConnectionSetup {
 		workspace: Workspace,
 		onChange: vscode.Event<Workspace>,
 		stateMachine: WorkspaceStateMachine,
+		signal: AbortSignal | undefined,
 	): Promise<Workspace> {
 		return vscodeProposed.window.withProgress(
 			{
@@ -236,45 +242,30 @@ export class ConnectionSetup {
 				title: "Connecting to workspace",
 			},
 			async (progress) => {
-				let inProgress = false;
-				let pendingWorkspace: Workspace | null = null;
-
-				return new Promise<Workspace>((resolve, reject) => {
-					const processWorkspace = async (w: Workspace) => {
-						if (inProgress) {
-							// Process one workspace at a time, keeping only the last
-							pendingWorkspace = w;
-							return;
-						}
-
-						inProgress = true;
-						try {
-							pendingWorkspace = null;
-
-							const isReady = await stateMachine.processWorkspace(w, progress);
-							if (isReady) {
-								subscription.dispose();
-								resolve(stateMachine.getWorkspace() ?? w);
-								return;
-							}
-						} catch (error: unknown) {
-							subscription.dispose();
-							reject(toError(error));
-							return;
-						} finally {
-							inProgress = false;
-						}
-
-						if (pendingWorkspace) {
-							void processWorkspace(pendingWorkspace);
-						}
-					};
-
-					void processWorkspace(workspace);
-					const subscription = onChange((w) => {
-						void processWorkspace(w);
-					});
+				// While a build or prompt is in progress, only the latest snapshot matters.
+				let latest = workspace;
+				let changed = Promise.withResolvers<void>();
+				const subscription = onChange((updated) => {
+					latest = updated;
+					changed.resolve();
 				});
+				const wait = <T>(promise: Promise<T>) =>
+					signal ? raceWithAbort(promise, signal) : promise;
+				try {
+					while (true) {
+						throwIfAborted(signal);
+						const current = latest;
+						if (await wait(stateMachine.processWorkspace(current, progress))) {
+							return stateMachine.getWorkspace() ?? current;
+						}
+						await wait(changed.promise);
+						changed = Promise.withResolvers<void>();
+					}
+				} catch (error) {
+					throw toError(error);
+				} finally {
+					subscription.dispose();
+				}
 			},
 		);
 	}
@@ -312,6 +303,7 @@ export class ConnectionSetup {
 		sessionApp,
 		configFile,
 		sshPath,
+		signal,
 	}: SshConfigOptions): Promise<SshProperties> {
 		// Taken from the authority, so a legacy host keeps working.
 		const { hostPrefix, safeHostname, sshHost } = parts;
@@ -330,6 +322,7 @@ export class ConnectionSetup {
 
 		let deploymentSshConfig = {};
 		try {
+			throwIfAborted(signal);
 			const deploymentConfig = await workspaceClient.getDeploymentSSHConfig();
 			const { options, ignored } = validateDeploymentSshOptions(
 				deploymentConfig.ssh_config_options,
@@ -408,6 +401,7 @@ export class ConnectionSetup {
 
 		// One file per (host prefix, deployment). Write it before including it,
 		// so the include never dangles.
+		throwIfAborted(signal);
 		const coderConfigText = await writeCoderSshConfig(
 			{
 				path: this.pathResolver.getSshConfigPath(

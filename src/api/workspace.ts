@@ -94,6 +94,7 @@ export interface BuildContext {
 }
 
 interface CliContext {
+	signal?: AbortSignal;
 	restClient: Pick<BuildClient, "getWorkspace" | "postWorkspaceBuild">;
 	auth: CliAuth;
 	binPath: string;
@@ -153,6 +154,7 @@ export async function startWorkspace(ctx: CliContext): Promise<Workspace> {
 	}
 
 	await runCliCommand(ctx, ["start", "--yes", "--reason", BUILD_REASON]);
+	throwIfAborted(ctx.signal);
 	return ctx.restClient.getWorkspace(ctx.workspace.id);
 }
 
@@ -166,7 +168,12 @@ export async function updateWorkspace(
 	ctx: CliContext,
 	parameters: WorkspaceBuildParameter[],
 ): Promise<Workspace> {
-	const workspace = await rereadForUpdate(ctx.restClient, ctx.workspace);
+	const workspace = await rereadForUpdate(
+		ctx.restClient,
+		ctx.workspace,
+		ctx.signal,
+	);
+	throwIfAborted(ctx.signal);
 	if (ctx.serverFeatures.onSuccessBuild) {
 		announceUpdate(ctx.write, workspace);
 		const build = await postBuild(
@@ -183,6 +190,7 @@ export async function updateWorkspace(
 		`${p.name}=${p.value}`,
 	]);
 	await runCliCommand({ ...ctx, workspace }, ["update", ...paramArgs]);
+	throwIfAborted(ctx.signal);
 	return ctx.restClient.getWorkspace(workspace.id);
 }
 
