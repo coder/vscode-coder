@@ -111,17 +111,23 @@ function setup(
 	const progress = new MockProgress<{ message?: string }>();
 	const userInteraction = new MockUserInteraction();
 	const sm = new WorkspaceStateMachine(
-		DEFAULT_PARTS,
-		{} as CoderApi,
-		startupMode,
-		"/usr/bin/coder",
-		{ tasks: false, onSuccessBuild: true, customSessionAppNames: true },
 		{
-			store: "cli",
-			url: "https://test.coder.com",
-			useKeyring: false,
-			refuseRedirects: false,
+			parts: DEFAULT_PARTS,
+			workspaceClient: {} as CoderApi,
+			binaryPath: "/usr/bin/coder",
+			serverFeatures: {
+				tasks: false,
+				onSuccessBuild: true,
+				customSessionAppNames: true,
+			},
+			cliAuth: {
+				store: "cli",
+				url: "https://test.coder.com",
+				useKeyring: false,
+				refuseRedirects: false,
+			},
 		},
+		startupMode,
 		createMockServiceContainer({ telemetry, logger: createMockLogger() }),
 	);
 	return { sm, progress, userInteraction };

@@ -6,6 +6,7 @@ import * as semver from "semver";
 import * as vscode from "vscode";
 
 import { HttpStatusCode } from "../api/httpStatusCode";
+import { findAgent } from "../api/models";
 import { version as cliVersion } from "../cli/cliExec";
 import {
 	escapeCommandArg,
@@ -49,18 +50,24 @@ import {
 	type SshProperties,
 } from "./sshSupport";
 import { createManagedPermissions } from "./windowsAcl";
+import {
+	type WorkspaceConnection,
+	WorkspaceStateMachine,
+} from "./workspaceStateMachine";
 
 import type { Api } from "coder/site/src/api/api";
-import type { Workspace } from "coder/site/src/api/typesGenerated";
+import type {
+	Workspace,
+	WorkspaceAgent,
+} from "coder/site/src/api/typesGenerated";
 
+import type { CoderApi } from "../api/coderApi";
 import type { CliManager } from "../cli/cliManager";
 import type { ServiceContainer } from "../container";
+import type { ConnectionTrace } from "../instrumentation/remoteSetup";
 import type { Logger } from "../logging/logger";
-import type { MementoManager } from "../storage/mementoManager";
+import type { MementoManager, StartupMode } from "../storage/mementoManager";
 import type { PathResolver } from "../storage/pathResolver";
-import type { WorkspaceMonitor } from "../workspace/workspaceMonitor";
-
-import type { WorkspaceStateMachine } from "./workspaceStateMachine";
 
 /** Git's home may be an unreachable share; don't stall the connect on it. */
 const GIT_SSH_CONFIG_TIMEOUT_MS = 5_000;
@@ -71,12 +78,25 @@ export interface Compatibility {
 	sessionApp: string;
 }
 
-export interface SshConfigOptions {
-	workspaceClient: Api;
-	parts: AuthorityParts;
-	binaryPath: string;
+interface ReadyWorkspace {
+	readonly workspace: Workspace;
+	readonly agentId: string | undefined;
+}
+
+/** Resolve against the final build, since starting a workspace can replace its agents. */
+export function resolveReadyAgent({
+	workspace,
+	agentId,
+}: ReadyWorkspace): WorkspaceAgent {
+	const agent = agentId ? findAgent(workspace, agentId) : undefined;
+	if (!agent) {
+		throw new Error("Failed to get workspace or agent from state machine");
+	}
+	return agent;
+}
+
+interface SshConfigOptions extends Omit<WorkspaceConnection, "serverFeatures"> {
 	logDir: string;
-	cliAuth: CliAuth;
 	sessionApp: string;
 	/** Passed to ssh as `-F`; undefined uses `~/.ssh/config`. */
 	configFile: string | undefined;
@@ -96,7 +116,7 @@ export class ConnectionSetup {
 	private readonly mementoManager: MementoManager;
 
 	public constructor(
-		serviceContainer: ServiceContainer,
+		private readonly serviceContainer: ServiceContainer,
 		private readonly extensionMode: vscode.ExtensionMode,
 	) {
 		this.logger = serviceContainer.getLogger();
@@ -105,7 +125,28 @@ export class ConnectionSetup {
 		this.mementoManager = serviceContainer.getMementoManager();
 	}
 
-	public async resolveBinary(workspaceClient: Api): Promise<string> {
+	/** Resolve the CLI and capabilities once for workspace startup and SSH. */
+	public async prepareConnection(
+		workspaceClient: CoderApi,
+		baseUrl: string,
+		parts: AuthorityParts,
+		trace: ConnectionTrace,
+	): Promise<WorkspaceConnection & Compatibility> {
+		const binaryPath = await trace.phase("cli_resolve", () =>
+			this.resolveBinary(workspaceClient),
+		);
+		const compatibility = await trace.phase("compatibility_check", () =>
+			this.checkCompatibility({
+				workspaceClient,
+				binaryPath,
+				baseUrl,
+				safeHostname: parts.safeHostname,
+			}),
+		);
+		return { workspaceClient, parts, binaryPath, ...compatibility };
+	}
+
+	private async resolveBinary(workspaceClient: Api): Promise<string> {
 		if (this.extensionMode === vscode.ExtensionMode.Production) {
 			return this.cliManager.fetchBinary(workspaceClient);
 		}
@@ -161,8 +202,31 @@ export class ConnectionSetup {
 	}
 
 	public async waitForWorkspaceReady(
+		connection: WorkspaceConnection,
 		workspace: Workspace,
-		monitor: WorkspaceMonitor,
+		onChange: vscode.Event<Workspace>,
+		startupMode: StartupMode,
+	): Promise<ReadyWorkspace> {
+		const stateMachine = new WorkspaceStateMachine(
+			connection,
+			startupMode,
+			this.serviceContainer,
+		);
+		try {
+			const ready = await this.waitForReadyState(
+				workspace,
+				onChange,
+				stateMachine,
+			);
+			return { workspace: ready, agentId: stateMachine.getAgentId() };
+		} finally {
+			stateMachine.dispose();
+		}
+	}
+
+	private async waitForReadyState(
+		workspace: Workspace,
+		onChange: vscode.Event<Workspace>,
 		stateMachine: WorkspaceStateMachine,
 	): Promise<Workspace> {
 		return vscodeProposed.window.withProgress(
@@ -207,7 +271,7 @@ export class ConnectionSetup {
 					};
 
 					void processWorkspace(workspace);
-					const subscription = monitor.onChange.event((w) => {
+					const subscription = onChange((w) => {
 						void processWorkspace(w);
 					});
 				});

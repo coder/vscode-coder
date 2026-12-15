@@ -1,4 +1,3 @@
-import { Api } from "coder/site/src/api/api";
 import { vol } from "memfs";
 import { spawnSync } from "node:child_process";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,6 +20,7 @@ import {
 import { MementoManager } from "@/storage/mementoManager";
 import { PathResolver } from "@/storage/pathResolver";
 
+import { createTestCoderApi } from "../../mocks/coderApi";
 import { createMockServiceContainer } from "../../mocks/serviceContainer";
 import {
 	createMockLogger,
@@ -107,7 +107,7 @@ describe("session app", () => {
 		version = "2.38.0",
 		sshConfigOptions: Record<string, string> = {},
 	) {
-		const client = new Api();
+		const client = createTestCoderApi({ baseUrl: CLI_AUTH.url });
 		vi.spyOn(client, "getBuildInfo").mockResolvedValue({
 			version,
 			external_url: "",

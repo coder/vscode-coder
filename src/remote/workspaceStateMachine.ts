@@ -33,6 +33,15 @@ import type { StartupMode } from "../storage/mementoManager";
 
 import type { AuthorityParts } from "./authority";
 
+/** Inputs shared by workspace startup and SSH configuration. */
+export interface WorkspaceConnection {
+	readonly parts: AuthorityParts;
+	readonly workspaceClient: CoderApi;
+	readonly binaryPath: string;
+	readonly serverFeatures: ServerFeatureSet;
+	readonly cliAuth: CliAuth;
+}
+
 /**
  * Manages workspace and agent state transitions until ready for SSH connection.
  * Streams build and agent logs, and handles socket lifecycle.
@@ -51,14 +60,11 @@ export class WorkspaceStateMachine implements vscode.Disposable {
 	private readonly logger: Logger;
 
 	constructor(
-		private readonly parts: AuthorityParts,
-		private readonly workspaceClient: CoderApi,
+		private readonly connection: WorkspaceConnection,
 		private startupMode: StartupMode,
-		private readonly binaryPath: string,
-		private readonly serverFeatures: ServerFeatureSet,
-		private readonly cliAuth: CliAuth,
 		container: ServiceContainer,
 	) {
+		const { parts } = connection;
 		this.logger = container.getLogger();
 		this.terminal = new TerminalOutputChannel("Coder: Workspace Build");
 		const telemetry = container.getTelemetryService();
@@ -160,7 +166,7 @@ export class WorkspaceStateMachine implements vscode.Disposable {
 
 				await this.buildLogStream.open(() =>
 					streamBuildLogs(
-						this.workspaceClient,
+						this.connection.workspaceClient,
 						(line) => this.terminal.write(line + "\r\n"),
 						workspace.latest_build.id,
 					),
@@ -179,7 +185,7 @@ export class WorkspaceStateMachine implements vscode.Disposable {
 		const agents = extractAgents(workspace.latest_build.resources);
 		if (this.agent === undefined) {
 			this.logger.info(`Finding agent for ${workspaceName}`);
-			const gotAgent = await maybeAskAgent(agents, this.parts.agent);
+			const gotAgent = await maybeAskAgent(agents, this.connection.parts.agent);
 			if (!gotAgent) {
 				// User declined to pick an agent.
 				throw new Error("Agent selection cancelled");
@@ -239,7 +245,7 @@ export class WorkspaceStateMachine implements vscode.Disposable {
 
 				await this.agentLogStream.open(() =>
 					streamAgentLogs(
-						this.workspaceClient,
+						this.connection.workspaceClient,
 						(line) => this.terminal.write(line + "\r\n"),
 						agent.id,
 					),
@@ -281,12 +287,12 @@ export class WorkspaceStateMachine implements vscode.Disposable {
 
 	private buildCliContext(workspace: Workspace) {
 		return {
-			restClient: this.workspaceClient,
-			auth: this.cliAuth,
-			binPath: this.binaryPath,
+			restClient: this.connection.workspaceClient,
+			auth: this.connection.cliAuth,
+			binPath: this.connection.binaryPath,
 			workspace,
 			write: (data: string) => this.terminal.write(data),
-			serverFeatures: this.serverFeatures,
+			serverFeatures: this.connection.serverFeatures,
 		};
 	}
 
@@ -321,7 +327,8 @@ export class WorkspaceStateMachine implements vscode.Disposable {
 		});
 		try {
 			const parameters = await this.operationTelemetry.traceParametersPrompt(
-				() => collectUpdateParameters(this.workspaceClient, workspace),
+				() =>
+					collectUpdateParameters(this.connection.workspaceClient, workspace),
 			);
 			const updated = await this.operationTelemetry.traceAction("update", () =>
 				updateWorkspace(this.buildCliContext(workspace), parameters),
