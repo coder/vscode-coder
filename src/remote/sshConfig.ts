@@ -562,6 +562,11 @@ function mergeInclude(
 	return [includeBlock, rest.trimStart()].filter(Boolean).join("\n\n");
 }
 
+/** Whether this config already consumes the extension's generated hosts. */
+export function hasCoderSshInclude(raw: string): boolean {
+	return raw.includes(INCLUDE_MARKERS.start);
+}
+
 function renderIncludeBlock(dir: string): string {
 	// One path per line: open source Remote - SSH extensions read one per Include.
 	const includes = includeArguments(dir).map(
