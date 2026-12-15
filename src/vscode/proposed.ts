@@ -51,6 +51,28 @@ export function initVscodeProposed(proposed: typeof vscode): void {
 	_vscodeProposed = proposed;
 }
 
+// VS Code rejects useCustom without the resolvers proposal. Intercept just our
+// message calls, without changing the shared (and possibly frozen) window API.
+const standardWindow = new Proxy({} as typeof vscode.window, {
+	get(_target, prop: keyof typeof vscode.window) {
+		if (
+			prop !== "showInformationMessage" &&
+			prop !== "showWarningMessage" &&
+			prop !== "showErrorMessage"
+		) {
+			return vscode.window[prop];
+		}
+		return (...args: unknown[]): unknown => {
+			// The second argument can be a string or MessageItem instead of options.
+			const options = args[1];
+			if (options && typeof options === "object" && "useCustom" in options) {
+				args[1] = { ...options, useCustom: false };
+			}
+			return Reflect.apply(vscode.window[prop], vscode.window, args);
+		};
+	},
+});
+
 /**
  * A proxy that provides access to the proposed VS Code API.
  * Before initialization, falls back to regular vscode.
@@ -58,6 +80,7 @@ export function initVscodeProposed(proposed: typeof vscode): void {
  */
 export const vscodeProposed: typeof vscode = new Proxy({} as typeof vscode, {
 	get(_target, prop: keyof typeof vscode) {
-		return (_vscodeProposed ?? vscode)[prop];
+		if (_vscodeProposed) return _vscodeProposed[prop];
+		return prop === "window" ? standardWindow : vscode[prop];
 	},
 });
