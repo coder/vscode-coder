@@ -121,14 +121,6 @@
 	}
 }
 
-/* data-pixel is set in .storybook/preview.ts via isPixel(). */
-@media (prefers-reduced-motion: no-preference) {
-	:where(:root[data-pixel]) .ui-menu[data-open],
-	:where(:root[data-pixel]) .ui-menu[data-closed] {
-		animation: none;
-	}
-}
-
 @media (forced-colors: active) {
 	.ui-menu__separator {
 		background: CanvasText;

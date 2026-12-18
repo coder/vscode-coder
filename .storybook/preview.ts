@@ -1,6 +1,5 @@
 /// <reference types="vite/client" />
 
-import { isPixel } from "@coder/pixel-storybook/storyapi";
 import codiconCssUrl from "@vscode/codicons/dist/codicon.css?url";
 import { createElement } from "react";
 
@@ -28,11 +27,6 @@ if (typeof window !== "undefined") {
 		getState: () => undefined,
 		setState: (state) => state,
 	});
-}
-
-// Lets us skip motion animation during Pixel captures.
-if (typeof document !== "undefined" && isPixel()) {
-	document.documentElement.setAttribute("data-pixel", "true");
 }
 
 // Inject codicon stylesheet immediately (before any components render)
@@ -78,43 +72,10 @@ function applyTheme(requested: string): void {
 	document.body.setAttribute("data-vscode-theme-id", slug);
 }
 
-/* Pixel's autofit crop follows in-flow layout, but portalled overlays
-   (menus, tooltips) are out of flow and would be cropped away. Grow the
-   story root to cover them. Relies on the padded (top-left anchored)
-   layout: growth only extends right and down, so already-positioned
-   overlays never move. */
-function fitRootToPortals(): void {
-	const root = document.getElementById("root");
-	if (!root) {
-		return;
-	}
-	const origin = root.getBoundingClientRect();
-	let right = 0;
-	let bottom = 0;
-	for (const overlay of document.querySelectorAll(".ui-overlay")) {
-		const rect = overlay.getBoundingClientRect();
-		right = Math.max(right, rect.right - origin.left);
-		bottom = Math.max(bottom, rect.bottom - origin.top);
-	}
-	if (right > 0 && bottom > 0) {
-		// Slack keeps shadows and focus outlines in frame
-		root.style.minWidth = `${Math.ceil(right) + 16}px`;
-		root.style.minHeight = `${Math.ceil(bottom) + 16}px`;
-	}
-}
-
 const preview: Preview = {
 	parameters: {
-		// Top-left anchored; fitRootToPortals depends on this
 		layout: "padded",
 	},
-	beforeEach: () => {
-		// Undo fitRootToPortals sizing when dev story switches reuse the root
-		const root = document.getElementById("root");
-		root?.style.removeProperty("min-width");
-		root?.style.removeProperty("min-height");
-	},
-	afterEach: fitRootToPortals,
 	initialGlobals: {
 		theme: "dark",
 		uiStyle: "modern",

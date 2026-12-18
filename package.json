@@ -41,7 +41,6 @@
 		"prepackage": "pnpm clean && pnpm install --frozen-lockfile",
 		"package": "pnpm build:production && vsce package --no-dependencies",
 		"package:prerelease": "pnpm build:production && vsce package --pre-release --no-dependencies",
-		"pixel-storybook:ci": "node scripts/pixel-storybook-ci.mjs",
 		"storybook": "storybook dev -p 6006 --config-dir .storybook",
 		"storybook:build": "storybook build --config-dir .storybook",
 		"storybook:ci": "storybook build --test --config-dir .storybook",
@@ -864,7 +863,7 @@
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
-		"@coder/pixel-storybook": "0.3.0",
+		"@coder/pixel-storybook": "0.4.0-canary.20261218.999fc1f",
 		"@eslint-react/eslint-plugin": "^5.30.9",
 		"@eslint/markdown": "^9.0.0",
 		"@repo/mocks": "workspace:*",
