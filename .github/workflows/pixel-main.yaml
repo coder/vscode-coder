@@ -1,7 +1,7 @@
 name: Pixel Main
 
 # Snapshots main, and manually dispatched branches, with PIXEL_KEY. Pull
-# requests go through pixel.yaml and pixel-snapshot.yaml instead.
+# requests go through pixel-pr.yaml and pixel-snapshot.yaml instead.
 on:
   push:
     branches:
