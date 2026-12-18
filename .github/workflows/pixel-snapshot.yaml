@@ -90,25 +90,15 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
-      # serve-handler follows symlinked directories in a request path, which
-      # would let the PR's Storybook read files such as /proc/self/environ.
-      # Serve regular files and directories only.
-      - name: Reject symlinks
-        run: |
-          if find "$RUNNER_TEMP/storybook-static" ! -type f ! -type d | grep -q .; then
-            echo "::error::Storybook artifact contains links or special files"
-            exit 1
-          fi
-
       # Fork branches are reported as fork:<owner>/<branch>; git branch names
-      # can't contain ":", so they never match this repository's. GITHUB_REF is
-      # how pixel-storybook links the build to the PR.
+      # can't contain ":", so they never match this repository's.
       - name: Snapshot
-        run: GITHUB_REF="refs/pull/$PR_NUMBER/merge" pnpm pixel-storybook:ci
+        run: pnpm exec pixel-storybook --storybook-dir "$RUNNER_TEMP/storybook-static"
         env:
-          PR_NUMBER: ${{ needs.resolve.outputs.number }}
           PIXEL_KEY: ${{ secrets.PIXEL_KEY }}
-          PIXEL_STORYBOOK_DIR: ${{ runner.temp }}/storybook-static
+          PIXEL_SANDBOX: "true"
+          PIXEL_GITHUB_JOB_ID: ${{ job.check_run_id }}
+          PIXEL_GITHUB_PULL_REQUEST: ${{ needs.resolve.outputs.number }}
           PIXEL_COMMIT: ${{ github.event.workflow_run.head_sha }}
           PIXEL_BASELINE_COMMIT: ${{ needs.resolve.outputs.base_sha }}
           PIXEL_BRANCH: ${{ github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch || format('fork:{0}/{1}', github.event.workflow_run.head_repository.owner.login, github.event.workflow_run.head_branch) }}

@@ -1,7 +1,7 @@
 name: Pixel Main
 
 # Snapshots main, and manually dispatched branches, with PIXEL_KEY. Pull
-# requests go through pixel.yaml and pixel-snapshot.yaml instead.
+# requests go through pixel-pr.yaml and pixel-snapshot.yaml instead.
 on:
   push:
     branches:
@@ -32,8 +32,10 @@ jobs:
 
       # Builds the Storybook (buildCommand in pixel.jsonc) and snapshots it.
       - name: Snapshot
-        run: pnpm pixel-storybook:ci
+        run: pnpm exec pixel-storybook
         env:
           PIXEL_KEY: ${{ secrets.PIXEL_KEY }}
+          PIXEL_SANDBOX: "true"
+          PIXEL_GITHUB_JOB_ID: ${{ job.check_run_id }}
           # Auto-approve on mainline to avoid blocking CI after squash merges.
           PIXEL_AUTO_REVIEW: ${{ github.ref == 'refs/heads/main' }}

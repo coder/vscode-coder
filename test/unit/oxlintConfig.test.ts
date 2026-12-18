@@ -46,8 +46,10 @@ describe("oxlint config", () => {
 		expect(storybookIndexes.length).toBeGreaterThan(0);
 
 		const story = "packages/tasks/src/components/CreateTaskSection.stories.tsx";
+		// Not process.execPath: tests run in Electron, where oxlint refuses to
+		// load JS plugins.
 		const output = execFileSync(
-			process.execPath,
+			"node",
 			[
 				path.join(REPO_ROOT, "node_modules/oxlint/bin/oxlint"),
 				"--config",

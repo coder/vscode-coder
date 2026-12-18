@@ -69,11 +69,12 @@ Webviews" to see webview changes.
   needs them.
 - Link related issues and PRs. Add screenshots for UI changes and numbers
   for performance changes.
-- The Pixel workflow (`.github/workflows/pixel.yaml`) builds Storybook
+- The Pixel workflow (`.github/workflows/pixel-pr.yaml`) builds Storybook
   without secrets, and `pixel-snapshot.yaml` then snapshots it from the
   default branch and reports a `Pixel Snapshot` status. This runs on every
   PR, forks included; a fork PR that GitHub holds for workflow approval runs
-  once a maintainer approves it.
+  once a maintainer approves it. `pixel-main.yaml` snapshots `main` and
+  approves its snapshots automatically.
 - Leave out test plans, "benefits" sections, line-by-line walkthroughs and
   marketing language. Let GitHub wrap the prose instead of hard-wrapping it.
 
