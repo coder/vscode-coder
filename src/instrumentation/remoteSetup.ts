@@ -1,19 +1,27 @@
 import type { TelemetryService } from "../telemetry/service";
 
-export type RemoteSetupPhase =
+/** Setup phases shared by the editor and Agents window. */
+export type ConnectionPhase =
 	| "cli_resolve"
 	| "cli_configure"
 	| "compatibility_check"
-	| "workspace_lookup"
 	| "workspace_monitor_setup"
 	| "workspace_ready"
+	| "ssh_config_write";
+
+export type RemoteSetupPhase =
+	| ConnectionPhase
+	| "workspace_lookup"
 	| "agent_resolve"
-	| "ssh_config_write"
 	| "ssh_monitor_setup"
 	| "connection_handoff";
 
 /** Reason for a non-throwing early exit from `remote.setup`. */
 export type RemoteSetupOutcome = "workspace_not_found";
+
+export interface ConnectionTrace {
+	phase<T>(name: ConnectionPhase, fn: () => Promise<T>): Promise<T>;
+}
 
 /** Helpers scoped to the remote.setup trace's lifetime. */
 export interface RemoteSetupTracer {

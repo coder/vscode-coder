@@ -106,22 +106,30 @@ function runningWorkspace(
 function setup(
 	startupMode: StartupMode = "start",
 	telemetry?: TelemetryService,
+	signal?: AbortSignal,
 ) {
 	enableLocalTelemetry();
 	const progress = new MockProgress<{ message?: string }>();
 	const userInteraction = new MockUserInteraction();
 	const sm = new WorkspaceStateMachine(
-		DEFAULT_PARTS,
-		{} as CoderApi,
-		startupMode,
-		"/usr/bin/coder",
-		{ tasks: false, onSuccessBuild: true, customSessionAppNames: true },
 		{
-			store: "cli",
-			url: "https://test.coder.com",
-			useKeyring: false,
-			refuseRedirects: false,
+			parts: DEFAULT_PARTS,
+			workspaceClient: {} as CoderApi,
+			binaryPath: "/usr/bin/coder",
+			serverFeatures: {
+				tasks: false,
+				onSuccessBuild: true,
+				customSessionAppNames: true,
+			},
+			cliAuth: {
+				store: "cli",
+				url: "https://test.coder.com",
+				useKeyring: false,
+				refuseRedirects: false,
+			},
+			signal,
 		},
+		startupMode,
 		createMockServiceContainer({ telemetry, logger: createMockLogger() }),
 	);
 	return { sm, progress, userInteraction };
@@ -290,6 +298,18 @@ describe("WorkspaceStateMachine", () => {
 			expect(updateWorkspace).not.toHaveBeenCalled();
 			expect(startWorkspace).toHaveBeenCalledOnce();
 			expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
+		});
+
+		it("does not start once aborted", async () => {
+			const abort = new AbortController();
+			abort.abort();
+			const { sm, progress } = setup("start", undefined, abort.signal);
+			const ws = createWorkspace({ latest_build: { status: "stopped" } });
+
+			await expect(sm.processWorkspace(ws, progress)).rejects.toMatchObject({
+				name: "AbortError",
+			});
+			expect(startWorkspace).not.toHaveBeenCalled();
 		});
 
 		it("prompts user when mode is 'none' and user picks 'Start'", async () => {

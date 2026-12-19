@@ -1,5 +1,4 @@
 import {
-	type ServerSentEvent,
 	type Workspace,
 	type WorkspaceAgent,
 	type WorkspaceAgentLifecycle,
@@ -34,7 +33,6 @@ import type { ServiceContainer } from "../container";
 import type { Logger } from "../logging/logger";
 import type { TelemetryReporter } from "../telemetry/reporter";
 import type { ContextManager } from "../vscode/contextManager";
-import type { UnidirectionalStream } from "../websocket/eventStreamConnection";
 
 const stateVerb = (from: string | undefined) =>
 	from === undefined ? "state observed" : "state changed";
@@ -52,13 +50,43 @@ const describeScriptFailure = ({ status, exit_code }: WorkspaceAgentScript) => {
 	return exit_code ? `exit code ${exit_code}` : "failed";
 };
 
+/** Watch workspace changes without taking ownership of the current editor's UI. */
+export async function watchWorkspaceChanges(
+	workspace: Workspace,
+	client: CoderApi,
+	logger: Logger,
+) {
+	const socket = await client.watchWorkspace(workspace);
+	const onChange = new vscode.EventEmitter<Workspace>();
+	const name = createWorkspaceIdentifier(workspace);
+	socket.addEventListener("open", () => logger.info(`Monitoring ${name}...`));
+	socket.addEventListener("message", (event) => {
+		try {
+			if (event.parseError) throw event.parseError;
+			const updated = event.parsedMessage.data as Workspace | null;
+			if (updated) onChange.fire(updated);
+		} catch (error) {
+			logger.error(
+				errToStr(error, "Got empty error while monitoring workspace"),
+			);
+		}
+	});
+	return {
+		onChange,
+		dispose() {
+			logger.info(`Unmonitoring ${name}...`);
+			onChange.dispose();
+			socket.close();
+		},
+	};
+}
+
 /**
  * Monitor a single workspace using a WebSocket for events like shutdown and deletion.
  * Notify the user about relevant changes and update contexts as needed. The
  * workspace status is also shown in the status bar menu.
  */
 export class WorkspaceMonitor implements vscode.Disposable {
-	private socket: UnidirectionalStream<ServerSentEvent> | undefined;
 	private disposed = false;
 
 	// How soon in advance to notify about autostop and deletion.
@@ -74,7 +102,9 @@ export class WorkspaceMonitor implements vscode.Disposable {
 	private completedInitialSetup = false;
 	private connectedAgentId: string | undefined;
 
-	readonly onChange = new vscode.EventEmitter<Workspace>();
+	get onChange() {
+		return this.watch.onChange;
+	}
 	private readonly statusBarItem: vscode.StatusBarItem;
 
 	// For logging.
@@ -91,6 +121,7 @@ export class WorkspaceMonitor implements vscode.Disposable {
 		workspace: Workspace,
 		private readonly client: CoderApi,
 		container: ServiceContainer,
+		private readonly watch: Awaited<ReturnType<typeof watchWorkspaceChanges>>,
 	) {
 		this.logger = container.getLogger();
 		this.contextManager = container.getContextManager();
@@ -117,36 +148,16 @@ export class WorkspaceMonitor implements vscode.Disposable {
 		client: CoderApi,
 		container: ServiceContainer,
 	): Promise<WorkspaceMonitor> {
-		const monitor = new WorkspaceMonitor(workspace, client, container);
-
-		// Initialize websocket connection
-		const socket = await client.watchWorkspace(workspace);
-
-		socket.addEventListener("open", () => {
-			monitor.logger.info(`Monitoring ${monitor.name}...`);
+		const watch = await watchWorkspaceChanges(
+			workspace,
+			client,
+			container.getLogger(),
+		);
+		const monitor = new WorkspaceMonitor(workspace, client, container, watch);
+		watch.onChange.event((updated) => {
+			monitor.update(updated);
+			monitor.maybeNotify(updated);
 		});
-
-		socket.addEventListener("message", (event) => {
-			try {
-				if (event.parseError) {
-					monitor.notifyError(event.parseError);
-					return;
-				}
-				// Perhaps we need to parse this and validate it.
-				const newWorkspaceData = event.parsedMessage.data as Workspace | null;
-				if (newWorkspaceData) {
-					monitor.update(newWorkspaceData);
-					monitor.maybeNotify(newWorkspaceData);
-					monitor.onChange.fire(newWorkspaceData);
-				}
-			} catch (error) {
-				monitor.notifyError(error);
-			}
-		});
-
-		// Store so we can close in dispose().
-		monitor.socket = socket;
-
 		return monitor;
 	}
 
@@ -161,9 +172,8 @@ export class WorkspaceMonitor implements vscode.Disposable {
 	 */
 	dispose() {
 		if (!this.disposed) {
-			this.logger.info(`Unmonitoring ${this.name}...`);
 			this.statusBarItem.dispose();
-			this.socket?.close();
+			this.watch.dispose();
 			this.disposed = true;
 		}
 	}
@@ -437,15 +447,6 @@ export class WorkspaceMonitor implements vscode.Disposable {
 					this.logger.warn("Failed to check for workspace updates", error);
 				});
 		}
-	}
-
-	private notifyError(error: unknown) {
-		// For now, we are not bothering the user about this.
-		const message = errToStr(
-			error,
-			"Got empty error while monitoring workspace",
-		);
-		this.logger.error(message);
 	}
 
 	private updateContext(workspace: Workspace) {

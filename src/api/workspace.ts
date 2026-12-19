@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as vscode from "vscode";
 
-import { throwIfAborted } from "../error/abort";
+import { throwIfAborted, toAbortError } from "../error/abort";
 import { errToStr } from "../error/normalize";
 import {
 	getCliProcessEnv,
@@ -94,6 +94,7 @@ export interface BuildContext {
 }
 
 interface CliContext {
+	signal?: AbortSignal;
 	restClient: Pick<BuildClient, "getWorkspace" | "postWorkspaceBuild">;
 	auth: CliAuth;
 	binPath: string;
@@ -111,23 +112,34 @@ function runCliCommand(ctx: CliContext, args: string[]): Promise<void> {
 			"--",
 			createWorkspaceIdentifier(ctx.workspace),
 		];
-		const proc = spawn(ctx.binPath, fullArgs, { env: getCliProcessEnv() });
+		// The signal kills the process and Node emits its own AbortError on `error`.
+		const proc = spawn(ctx.binPath, fullArgs, {
+			env: getCliProcessEnv(),
+			signal: ctx.signal,
+		});
 		// Unexpected prompts EOF instead of hanging forever.
 		proc.stdin.end();
 
+		// Output buffered before the kill can outlive the caller's channel.
+		const write = (text: string) => {
+			if (!ctx.signal?.aborted) ctx.write(text);
+		};
 		proc.stdout.on("data", (data: Buffer) => {
-			ctx.write(data.toString());
+			write(data.toString());
 		});
 
 		let capturedStderr = "";
 		proc.stderr.on("data", (data: Buffer) => {
 			const text = data.toString();
-			ctx.write(text);
+			write(text);
 			capturedStderr += text;
 		});
 
-		// Settle on ENOENT/EACCES; later `close` rejects are then no-ops.
-		proc.on("error", reject);
+		// Settle on ENOENT/EACCES/abort; later `close` rejects are then no-ops.
+		// Rethrow aborts as `throwIfAborted` does, not as Node's wrapper.
+		proc.on("error", (error) => {
+			reject(ctx.signal?.aborted ? toAbortError(ctx.signal.reason) : error);
+		});
 
 		proc.on("close", (code: number | null, signal: NodeJS.Signals | null) => {
 			if (code === 0) {
@@ -153,6 +165,7 @@ export async function startWorkspace(ctx: CliContext): Promise<Workspace> {
 	}
 
 	await runCliCommand(ctx, ["start", "--yes", "--reason", BUILD_REASON]);
+	throwIfAborted(ctx.signal);
 	return ctx.restClient.getWorkspace(ctx.workspace.id);
 }
 
@@ -166,7 +179,12 @@ export async function updateWorkspace(
 	ctx: CliContext,
 	parameters: WorkspaceBuildParameter[],
 ): Promise<Workspace> {
-	const workspace = await rereadForUpdate(ctx.restClient, ctx.workspace);
+	const workspace = await rereadForUpdate(
+		ctx.restClient,
+		ctx.workspace,
+		ctx.signal,
+	);
+	throwIfAborted(ctx.signal);
 	if (ctx.serverFeatures.onSuccessBuild) {
 		announceUpdate(ctx.write, workspace);
 		const build = await postBuild(
@@ -183,6 +201,7 @@ export async function updateWorkspace(
 		`${p.name}=${p.value}`,
 	]);
 	await runCliCommand({ ...ctx, workspace }, ["update", ...paramArgs]);
+	throwIfAborted(ctx.signal);
 	return ctx.restClient.getWorkspace(workspace.id);
 }
 

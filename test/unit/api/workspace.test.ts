@@ -12,6 +12,7 @@ import {
 	updateWorkspaceViaApi,
 	type BuildContext,
 } from "@/api/workspace";
+import { AbortError, isAbortError } from "@/error/abort";
 
 import { workspace as createWorkspace } from "@repo/mocks";
 
@@ -140,6 +141,9 @@ function controlSpawn() {
 	return {
 		spawned,
 		stdinEnd: proc.stdin.end,
+		stdout(data: string) {
+			proc.stdout.emit("data", Buffer.from(data));
+		},
 		stderr(data: string) {
 			proc.stderr.emit("data", Buffer.from(data));
 		},
@@ -408,6 +412,40 @@ describe("startWorkspace", () => {
 		]);
 		expect(restClient.getWorkspace).toHaveBeenCalledWith(ctx.workspace.id);
 	});
+
+	it.each([
+		{ name: "the default reason", reason: undefined },
+		{ name: "a custom reason", reason: new AbortError("session changed") },
+	])(
+		"kills coder start, drops its output and rethrows $name",
+		async ({ reason }) => {
+			const { ctx, restClient } = createUpdateCtx({
+				workspace: {
+					latest_build: { status: "stopped", transition: "stop" },
+				},
+			});
+			const abort = new AbortController();
+			const sp = controlSpawn();
+
+			const result = startWorkspace({ ...ctx, signal: abort.signal });
+			await sp.spawned;
+			sp.stdout("before abort");
+			abort.abort(reason);
+			sp.stdout("after abort");
+			// Stands in for Node's own AbortError, which is not ours.
+			await sp.error(new Error("The operation was aborted"));
+
+			await expect(result).rejects.toBe(abort.signal.reason);
+			await expect(result).rejects.toSatisfy(isAbortError);
+			expect(spawn).toHaveBeenCalledWith(
+				"/usr/bin/coder",
+				expect.any(Array),
+				expect.objectContaining({ signal: abort.signal }),
+			);
+			expect(ctx.write).toHaveBeenCalledExactlyOnceWith("before abort");
+			expect(restClient.getWorkspace).not.toHaveBeenCalled();
+		},
+	);
 
 	it("no-ops when the workspace is already running", async () => {
 		const { ctx, restClient } = createUpdateCtx();

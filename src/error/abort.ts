@@ -20,7 +20,8 @@ export function throwIfAborted(signal: AbortSignal | undefined): void {
 	throw toAbortError(signal.reason);
 }
 
-function toAbortError(reason: unknown): Error {
+/** The error every abort point throws for `reason`: the reason itself, or an AbortError. */
+export function toAbortError(reason: unknown): Error {
 	return reason instanceof Error ? reason : new AbortError();
 }
 
