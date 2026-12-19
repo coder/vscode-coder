@@ -2,6 +2,7 @@ import { isAxiosError } from "axios";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import * as semver from "semver";
 import * as vscode from "vscode";
 
@@ -34,6 +35,7 @@ import { SESSION_TYPE_ENV } from "./environment";
 import {
 	getGitForWindowsSshConfigPath,
 	getSshHomeDir,
+	hasCoderSshInclude,
 	includeCoderSshConfig,
 	type SshValues,
 	mergeSshConfigValues,
@@ -43,6 +45,7 @@ import {
 	validateDeploymentSshOptions,
 	writeCoderSshConfig,
 } from "./sshConfig";
+import { getRemoteSshConfigFile } from "./sshExtension";
 import {
 	computeSshProperties,
 	resolveSshProperties,
@@ -308,8 +311,8 @@ export class ConnectionSetup {
 		// Taken from the authority, so a legacy host keeps working.
 		const { hostPrefix, safeHostname, sshHost } = parts;
 		// The user's config gains one shared include.
-		const userConfigPath =
-			configFile ?? path.join(getSshHomeDir(), ".ssh", "config");
+		const defaultConfigPath = path.join(getSshHomeDir(), ".ssh", "config");
+		const userConfigPath = configFile ?? defaultConfigPath;
 		// The CLI writes its block to the user's config, so read it from there.
 		const configSshOptions = parseCoderSshOptions(
 			await readSshConfig(userConfigPath),
@@ -319,6 +322,18 @@ export class ConnectionSetup {
 			.getConfiguration("coder")
 			.get<string[]>("sshConfig", []);
 		const userConfig = parseSshConfig(userConfigSsh);
+
+		const otherConfigPath = configFile
+			? defaultConfigPath
+			: getRemoteSshConfigFile();
+		if (otherConfigPath && otherConfigPath !== userConfigPath) {
+			await this.checkSharedSshOptions(
+				userConfigPath,
+				otherConfigPath,
+				configSshOptions,
+				userConfig,
+			);
+		}
 
 		let deploymentSshConfig = {};
 		try {
@@ -446,6 +461,42 @@ export class ConnectionSetup {
 			return computeSshProperties(
 				parts.sshHost,
 				`${coderConfigText}\n${userConfigText}`,
+			);
+		}
+	}
+
+	/** An existing include consumes the same wildcard host on its next connection. */
+	private async checkSharedSshOptions(
+		userConfigPath: string,
+		otherConfigPath: string,
+		cliOptions: Record<string, string>,
+		settings: Record<string, string>,
+	): Promise<void> {
+		const otherConfig = await readSshConfig(otherConfigPath);
+		if (!hasCoderSshInclude(otherConfig)) {
+			return;
+		}
+
+		const effectiveOptions = (options: Record<string, string>) => {
+			// Keep explicit removals even when the merge drops the matching key.
+			const merged = mergeSshConfigValues(options, settings);
+			const effective = new Map<string, string>();
+			for (const source of [options, settings, merged]) {
+				for (const [key, value] of Object.entries(source)) {
+					effective.set(lowercase(key), value);
+				}
+			}
+			return effective;
+		};
+		if (
+			!isDeepStrictEqual(
+				effectiveOptions(cliOptions),
+				effectiveOptions(parseCoderSshOptions(otherConfig)),
+			)
+		) {
+			// A stale include from a config the user no longer uses also lands here.
+			throw new Error(
+				`"${userConfigPath}" and "${otherConfigPath}" both include the Coder SSH host but have conflicting "coder config-ssh" options. Match the options, override them in "coder.sshConfig", or remove the Coder Include from "${otherConfigPath}" if you no longer use it.`,
 			);
 		}
 	}
