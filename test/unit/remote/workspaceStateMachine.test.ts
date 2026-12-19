@@ -11,7 +11,10 @@ import {
 	streamBuildLogs,
 	streamAgentLogs,
 } from "@/api/workspace";
-import { WorkspaceStateMachine } from "@/remote/workspaceStateMachine";
+import {
+	WorkspaceStartCancelledError,
+	WorkspaceStateMachine,
+} from "@/remote/workspaceStateMachine";
 import { maybeAskAgent } from "@/ui/prompts";
 
 import {
@@ -318,6 +321,9 @@ describe("WorkspaceStateMachine", () => {
 			const ws = createWorkspace({ latest_build: { status: "stopped" } });
 
 			expect(await sm.processWorkspace(ws, progress)).toBe(false);
+			expect(userInteraction.getMessageCalls()[0].options?.useCustom).not.toBe(
+				true,
+			);
 			expect(startWorkspace).toHaveBeenCalledOnce();
 			expect(updateWorkspace).not.toHaveBeenCalled();
 		});
@@ -361,7 +367,7 @@ describe("WorkspaceStateMachine", () => {
 			const ws = createWorkspace({ latest_build: { status: "stopped" } });
 
 			await expect(sm.processWorkspace(ws, progress)).rejects.toThrow(
-				"Workspace start cancelled",
+				WorkspaceStartCancelledError,
 			);
 		});
 	});

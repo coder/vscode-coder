@@ -34,6 +34,14 @@ import type { StartupMode } from "../storage/mementoManager";
 
 import type { AuthorityParts } from "./authority";
 
+/** Thrown when the user dismisses the prompt to start a stopped workspace. */
+export class WorkspaceStartCancelledError extends Error {
+	constructor() {
+		super("Workspace start cancelled");
+		this.name = "WorkspaceStartCancelledError";
+	}
+}
+
 /** Inputs shared by workspace startup and SSH configuration. */
 export interface WorkspaceConnection {
 	readonly parts: AuthorityParts;
@@ -136,7 +144,7 @@ export class WorkspaceStateMachine implements vscode.Disposable {
 					);
 					throwIfAborted(this.connection.signal);
 					if (!choice) {
-						throw new Error(`Workspace start cancelled`);
+						throw new WorkspaceStartCancelledError();
 					}
 					this.startupMode = choice;
 				}
