@@ -315,13 +315,16 @@ describe("session app", () => {
 				const shared = paths.getSshConfigPath(SAFE_HOSTNAME, "vscode");
 				const original = vol.readFileSync(shared, "utf8");
 				expect(original).toContain(`ForwardAgent ${expected}`);
+				const otherConfig = configFile ? editorConfig : defaultConfig;
 				await expect(
 					writeConfig(
 						undefined,
 						context,
 						configFile ? undefined : editorConfig,
 					),
-				).rejects.toThrow(/conflicting.*coder\.sshConfig/i);
+				).rejects.toThrow(
+					`conflicting "coder config-ssh" options. Match the options, override them in "coder.sshConfig", or remove the Coder Include from "${otherConfig}"`,
+				);
 				expect(vol.readFileSync(shared, "utf8")).toBe(original);
 			},
 		);

@@ -328,6 +328,7 @@ export class ConnectionSetup {
 			: getRemoteSshConfigFile();
 		if (otherConfigPath && otherConfigPath !== userConfigPath) {
 			await this.checkSharedSshOptions(
+				userConfigPath,
 				otherConfigPath,
 				configSshOptions,
 				userConfig,
@@ -466,6 +467,7 @@ export class ConnectionSetup {
 
 	/** An existing include consumes the same wildcard host on its next connection. */
 	private async checkSharedSshOptions(
+		userConfigPath: string,
 		otherConfigPath: string,
 		cliOptions: Record<string, string>,
 		settings: Record<string, string>,
@@ -492,8 +494,9 @@ export class ConnectionSetup {
 				effectiveOptions(parseCoderSshOptions(otherConfig)),
 			)
 		) {
+			// A stale include from a config the user no longer uses also lands here.
 			throw new Error(
-				'The editor and Agents window share a Coder SSH host but have conflicting CLI SSH options. Match the "coder config-ssh" options in the default and Remote-SSH config files or override them in "coder.sshConfig".',
+				`"${userConfigPath}" and "${otherConfigPath}" both include the Coder SSH host but have conflicting "coder config-ssh" options. Match the options, override them in "coder.sshConfig", or remove the Coder Include from "${otherConfigPath}" if you no longer use it.`,
 			);
 		}
 	}
