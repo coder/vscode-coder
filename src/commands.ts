@@ -13,15 +13,17 @@ import {
 	extractAgents,
 	findAgent,
 	createWorkspaceIdentifier,
-	workspaceStatusLabel,
 } from "./api/models";
 import * as cliExec from "./cli/cliExec";
 import { runDiagnosticCli } from "./command/diagnosticFlow";
+import {
+	requireBaseUrl,
+	type WorkspacePicker,
+} from "./command/workspacePicker";
 import { escapeNotificationLinks } from "./common/strings";
 import { openInBrowser, toSafeHost } from "./common/url";
 import { validateAgentName } from "./common/validation";
 import { toError } from "./error/normalize";
-import { NotifiableError } from "./error/notifiableError";
 import { type CliFeatureSet, cliFeatureSet } from "./featureSet";
 import {
 	AuthTelemetry,
@@ -39,8 +41,6 @@ import {
 	WorkspaceOpenTelemetry,
 	type WorkspaceOpenTrace,
 	type WorkspacePickerErrorCategory,
-	type WorkspacePickerResult,
-	type WorkspacePickerSource,
 } from "./instrumentation/workspaceOpen";
 import {
 	LegacyEditorId,
@@ -64,7 +64,7 @@ import {
 } from "./supportBundle/command";
 import { runExportTelemetryCommand } from "./telemetry/export/command";
 import { reportElapsedProgress, withProgress } from "./ui/progress";
-import { maybeAskAgent, maybeAskUrl } from "./ui/prompts";
+import { maybeAskUrl } from "./ui/prompts";
 import { vscodeProposed } from "./vscode/proposed";
 import { parseNetcheckReport } from "./webviews/netcheck/types";
 import { parseSpeedtestResult } from "./webviews/speedtest/types";
@@ -209,6 +209,10 @@ export class Commands {
 		serviceContainer: ServiceContainer,
 		private readonly extensionClient: CoderApi,
 		private readonly deploymentManager: DeploymentManager,
+		private readonly workspacePicker: Pick<
+			WorkspacePicker,
+			"pick" | "selectForOpen" | "selectAgent"
+		>,
 	) {
 		this.telemetryService = serviceContainer.getTelemetryService();
 		this.authTelemetry = new AuthTelemetry(this.telemetryService);
@@ -225,17 +229,6 @@ export class Commands {
 		this.duplicateWorkspaceIpc = serviceContainer.getDuplicateWorkspaceIpc();
 		this.speedtestPanelFactory = serviceContainer.getSpeedtestPanelFactory();
 		this.netcheckPanelFactory = serviceContainer.getNetcheckPanelFactory();
-	}
-
-	/**
-	 * Get the current deployment, throwing if not logged in.
-	 */
-	private requireExtensionBaseUrl(): string {
-		const url = this.extensionClient.getAxiosInstance().defaults.baseURL;
-		if (!url) {
-			throw new Error("You are not logged in");
-		}
-		return url;
 	}
 
 	/**
@@ -894,7 +887,7 @@ export class Commands {
 	 * Must only be called if currently logged in.
 	 */
 	public async createWorkspace(): Promise<void> {
-		await openInBrowser(this.requireExtensionBaseUrl(), "/templates");
+		await openInBrowser(requireBaseUrl(this.extensionClient), "/templates");
 	}
 
 	/**
@@ -949,7 +942,7 @@ export class Commands {
 	): Promise<void> {
 		const workspaceId = createWorkspaceIdentifier(workspace);
 		await openInBrowser(
-			this.requireExtensionBaseUrl(),
+			requireBaseUrl(this.extensionClient),
 			`/@${workspaceId}${DASHBOARD_PATHS[page]}`,
 		);
 	}
@@ -985,7 +978,7 @@ export class Commands {
 		workspace: Workspace,
 		agent?: WorkspaceAgent,
 	): Promise<void> {
-		const baseUrl = this.requireExtensionBaseUrl();
+		const baseUrl = requireBaseUrl(this.extensionClient);
 		if (agent) {
 			await this.workspaceOpenTelemetry.traceOpen(
 				"sidebar_agent",
@@ -1019,17 +1012,22 @@ export class Commands {
 		workspace: Workspace,
 		telemetry: WorkspaceOpenTrace,
 	): Promise<boolean> {
-		const agents = await this.extractAgentsWithFallback(workspace);
-		const agent = await maybeAskAgent(agents);
-		if (!agent) {
-			telemetry.abort("agent_picker", { workspace });
+		const selection = await this.workspacePicker.selectAgent(
+			workspace,
+			undefined,
+			telemetry,
+		);
+		if (!selection) {
 			return false;
 		}
-		const selection = { workspace, agent };
-		telemetry.select(selection);
-		const result = await this.openWorkspace(baseUrl, workspace, agent, {
-			openRecent: true,
-		});
+		const result = await this.openWorkspace(
+			baseUrl,
+			workspace,
+			selection.agent,
+			{
+				openRecent: true,
+			},
+		);
 		return recordOpenResult(telemetry, selection, result);
 	}
 
@@ -1085,35 +1083,17 @@ export class Commands {
 			openRecent,
 			useDefaultDirectory,
 		} = options;
-		const baseUrl = this.requireExtensionBaseUrl();
+		const baseUrl = requireBaseUrl(this.extensionClient);
 
-		let workspace: Workspace;
-		if (workspaceOwner && workspaceName) {
-			workspace = await this.extensionClient.getWorkspaceByOwnerAndName(
-				workspaceOwner,
-				workspaceName,
-			);
-		} else {
-			const pick = await this.pickWorkspace("workspace_open");
-			if (pick.status === "cancelled") {
-				telemetry.abort("workspace_picker");
-				return false;
-			}
-			if (pick.status === "failed") {
-				telemetry.error(pick.category);
-				return false;
-			}
-			workspace = pick.workspace;
-		}
-
-		const agents = await this.extractAgentsWithFallback(workspace);
-		const agent = await maybeAskAgent(agents, agentName);
-		if (!agent) {
-			telemetry.abort("agent_picker", { workspace });
+		const selection = await this.workspacePicker.selectForOpen(telemetry, {
+			workspaceOwner,
+			workspaceName,
+			agentName,
+		});
+		if (!selection) {
 			return false;
 		}
-		const selection = { workspace, agent };
-		telemetry.select(selection);
+		const { workspace, agent } = selection;
 
 		const result = await this.openWorkspace(baseUrl, workspace, agent, {
 			folderPath,
@@ -1199,7 +1179,7 @@ export class Commands {
 		localWorkspaceFolder: string,
 		localConfigFile: string,
 	): Promise<void> {
-		const baseUrl = this.requireExtensionBaseUrl();
+		const baseUrl = requireBaseUrl(this.extensionClient);
 
 		const remoteAuthority = toRemoteAuthority(
 			baseUrl,
@@ -1360,12 +1340,7 @@ export class Commands {
 				remoteAuthority: vscodeProposed.env.remoteAuthority,
 			};
 		}
-		const pick = await this.pickWorkspace("diagnostic", {
-			title: "Select a running workspace",
-			initialValue: "owner:me status:running ",
-			placeholder: "Search running workspaces...",
-			filter: (w) => w.latest_build.status === "running",
-		});
+		const pick = await this.workspacePicker.pick("diagnostic");
 		if (pick.status !== "selected") {
 			return pick;
 		}
@@ -1467,156 +1442,6 @@ export class Commands {
 			silent: true,
 		});
 		return { binary, configs, auth, featureSet };
-	}
-
-	/**
-	 * Ask the user to select a workspace.  Return undefined if canceled.
-	 */
-	private async pickWorkspace(
-		source: WorkspacePickerSource,
-		options?: {
-			title?: string;
-			initialValue?: string;
-			placeholder?: string;
-			filter?: (w: Workspace) => boolean;
-		},
-	): Promise<WorkspacePickerResult> {
-		const quickPick = vscode.window.createQuickPick();
-		quickPick.value = options?.initialValue ?? "owner:me ";
-		quickPick.placeholder = options?.placeholder ?? "owner:me template:go";
-		quickPick.title = options?.title ?? "Connect to a workspace";
-		const filter = options?.filter;
-
-		let lastWorkspaces: readonly Workspace[] = [];
-		let settled = false;
-		let fetchErrorCategory: WorkspacePickerErrorCategory | undefined;
-		const disposables: vscode.Disposable[] = [];
-		disposables.push(
-			quickPick.onDidChangeValue((value) => {
-				quickPick.busy = true;
-				this.extensionClient
-					.getWorkspaces({
-						q: value,
-					})
-					.then((workspaces) => {
-						fetchErrorCategory = undefined;
-						const filtered = filter
-							? workspaces.workspaces.filter(filter)
-							: workspaces.workspaces;
-						lastWorkspaces = filtered;
-						if (filtered.length === 0) {
-							quickPick.items = [
-								{
-									label: "$(info) No matching workspaces found",
-									alwaysShow: true,
-								},
-							];
-						} else {
-							quickPick.items = filtered.map((workspace) => {
-								let icon = "$(debug-start)";
-								if (workspace.latest_build.status !== "running") {
-									icon = "$(debug-stop)";
-								}
-								const status = workspaceStatusLabel(
-									workspace.latest_build.status,
-								);
-								return {
-									alwaysShow: true,
-									label: `${icon} ${workspace.owner_name} / ${workspace.name}`,
-									detail: `Template: ${workspace.template_display_name || workspace.template_name} • Status: ${status}`,
-								};
-							});
-						}
-					})
-					.catch((ex) => {
-						fetchErrorCategory = "fetch_error";
-						this.logger.error("Failed to fetch workspaces", ex);
-						if (ex instanceof NotifiableError) {
-							void ex.showNotification();
-						} else {
-							void vscode.window.showErrorMessage(
-								`Failed to fetch workspaces: ${toError(ex).message}`,
-							);
-						}
-					})
-					.finally(() => {
-						quickPick.busy = false;
-					});
-			}),
-		);
-
-		quickPick.show();
-		return this.workspaceOpenTelemetry
-			.tracePicker(
-				source,
-				async (telemetry) =>
-					new Promise<WorkspacePickerResult>((resolve) => {
-						const finish = (result: WorkspacePickerResult) => {
-							if (settled) {
-								return;
-							}
-							settled = true;
-							telemetry.finish(result, lastWorkspaces.length);
-							resolve(result);
-						};
-						disposables.push(
-							quickPick.onDidHide(() => {
-								if (fetchErrorCategory) {
-									finish({
-										status: "failed",
-										category: fetchErrorCategory,
-									});
-									return;
-								}
-								finish({ status: "cancelled" });
-							}),
-							quickPick.onDidChangeSelection((selected) => {
-								if (selected.length < 1) {
-									finish({ status: "cancelled" });
-									return;
-								}
-								const workspace =
-									lastWorkspaces[quickPick.items.indexOf(selected[0])];
-								if (!workspace) {
-									finish({ status: "cancelled" });
-									return;
-								}
-								finish({ status: "selected", workspace });
-							}),
-						);
-					}),
-			)
-			.finally(() => {
-				for (const d of disposables) {
-					d.dispose();
-				}
-				quickPick.dispose();
-			});
-	}
-
-	/**
-	 * Return agents from the workspace.
-	 *
-	 * This function can return agents even if the workspace is off.  Use this to
-	 * ensure we have an agent so we get a stable host name, because Coder will
-	 * happily connect to the same agent with or without it in the URL (if it is
-	 * the first) but VS Code will treat these as different sessions.
-	 */
-	private async extractAgentsWithFallback(
-		workspace: Workspace,
-	): Promise<WorkspaceAgent[]> {
-		const agents = extractAgents(workspace.latest_build.resources);
-		if (workspace.latest_build.status !== "running" && agents.length === 0) {
-			// If we have no agents, the workspace may not be running, in which case
-			// we need to fetch the agents through the resources API, as the
-			// workspaces query does not include agents when off.
-			this.logger.info("Fetching agents from template version");
-			const resources = await this.extensionClient.getTemplateVersionResources(
-				workspace.latest_build.template_version_id,
-			);
-			return extractAgents(resources);
-		}
-		return agents;
 	}
 
 	/**

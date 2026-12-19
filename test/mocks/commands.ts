@@ -1,6 +1,8 @@
 import { vi } from "vitest";
 
+import { WorkspacePicker } from "@/command/workspacePicker";
 import { Commands } from "@/commands";
+import { WorkspaceOpenTelemetry } from "@/instrumentation/workspaceOpen";
 
 import { createTestCoderApi } from "./coderApi";
 import { createTestTelemetryService } from "./telemetry";
@@ -28,11 +30,22 @@ export function createTestCommands(
 		},
 		...options.services,
 	};
+	const container = new Proxy({} as ServiceContainer, {
+		get: (_, name: string) => () => services[name] ?? {},
+	});
+	const client = createTestCoderApi({
+		baseUrl: options.baseUrl,
+		overrides: options.client,
+	});
+	const picker = new WorkspacePicker(
+		client,
+		container.getLogger(),
+		new WorkspaceOpenTelemetry(container.getTelemetryService()),
+	);
 	return new Commands(
-		new Proxy({} as ServiceContainer, {
-			get: (_, name: string) => () => services[name] ?? {},
-		}),
-		createTestCoderApi({ baseUrl: options.baseUrl, overrides: options.client }),
+		container,
+		client,
 		(options.deploymentManager ?? {}) as DeploymentManager,
+		picker,
 	);
 }

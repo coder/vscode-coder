@@ -10,6 +10,7 @@ import * as vscode from "vscode";
 import { AnnouncementManager } from "./announcements/manager";
 import { AuthInterceptor } from "./api/authInterceptor";
 import { CoderApi } from "./api/coderApi";
+import { WorkspacePicker } from "./command/workspacePicker";
 import { Commands } from "./commands";
 import { InputValidationError } from "./common/validation";
 import { ServiceContainer } from "./container";
@@ -22,6 +23,7 @@ import {
 	ActivationTelemetry,
 	type ActivationTracer,
 } from "./instrumentation/activation";
+import { WorkspaceOpenTelemetry } from "./instrumentation/workspaceOpen";
 import { OAuthSessionManager } from "./oauth/sessionManager";
 import { ConnectionSetup } from "./remote/connectionSetup";
 import { Remote } from "./remote/remote";
@@ -208,7 +210,17 @@ async function doActivate(
 		serviceContainer,
 		ctx.extensionMode,
 	);
-	const commands = new Commands(serviceContainer, client, deploymentManager);
+	const picker = new WorkspacePicker(
+		client,
+		output,
+		new WorkspaceOpenTelemetry(telemetryService),
+	);
+	const commands = new Commands(
+		serviceContainer,
+		client,
+		deploymentManager,
+		picker,
+	);
 
 	// Placeholder tree view for the coderTasks container when not authenticated.
 	// Works around a Cursor bug where containers with all views hidden via `when`

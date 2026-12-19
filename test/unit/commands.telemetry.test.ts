@@ -1,27 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { Commands } from "@/commands";
 import { maybeAskUrl } from "@/ui/prompts";
 
-import { createTestCoderApi } from "../mocks/coderApi";
+import { createTestCommands } from "../mocks/commands";
 import { createTelemetryHarness } from "../mocks/telemetry";
-import {
-	createMockLogger,
-	createMockUser,
-	MockUserInteraction,
-} from "../mocks/testHelpers";
+import { createMockUser, MockUserInteraction } from "../mocks/testHelpers";
 
 import type { CliManager } from "@/cli/cliManager";
-import type { ServiceContainer } from "@/container";
 import type { DeploymentManager } from "@/deployment/deploymentManager";
 import type { Deployment } from "@/deployment/types";
 import type { LoginCoordinator, LoginResult } from "@/login/loginCoordinator";
-import type { MementoManager } from "@/storage/mementoManager";
-import type { PathResolver } from "@/storage/pathResolver";
 import type { SecretsManager, SessionAuth } from "@/storage/secretsManager";
-import type { NetcheckPanelFactory } from "@/webviews/netcheck/netcheckPanelFactory";
-import type { SpeedtestPanelFactory } from "@/webviews/speedtest/speedtestPanelFactory";
-import type { DuplicateWorkspaceIpc } from "@/workspace/duplicateWorkspaceIpc";
 
 vi.mock("@/ui/prompts", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/ui/prompts")>();
@@ -109,26 +98,16 @@ function setup(options: SetupOptions = {}) {
 		}),
 	};
 
-	const serviceContainer = {
-		getTelemetryService: () => service,
-		getLogger: () => createMockLogger(),
-		getPathResolver: () => ({}) as PathResolver,
-		getMementoManager: () => ({}) as MementoManager,
-		getSecretsManager: () => secretsManager,
-		getCliManager: () => cliManager,
-		getLoginCoordinator: () => loginCoordinator,
-		getDuplicateWorkspaceIpc: () => ({}) as DuplicateWorkspaceIpc,
-		getSpeedtestPanelFactory: () => ({}) as SpeedtestPanelFactory,
-		getNetcheckPanelFactory: () => ({}) as NetcheckPanelFactory,
-	} as ServiceContainer;
-
-	const extensionClient = createTestCoderApi({ baseUrl: TEST_URL });
-
-	const commands = new Commands(
-		serviceContainer,
-		extensionClient,
-		deploymentManager as DeploymentManager,
-	);
+	const commands = createTestCommands({
+		baseUrl: TEST_URL,
+		deploymentManager,
+		services: {
+			getTelemetryService: service,
+			getSecretsManager: secretsManager,
+			getCliManager: cliManager,
+			getLoginCoordinator: loginCoordinator,
+		},
+	});
 
 	return {
 		commands,
