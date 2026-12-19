@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as vscode from "vscode";
 
-import { throwIfAborted } from "../error/abort";
+import { throwIfAborted, toAbortError } from "../error/abort";
 import { errToStr } from "../error/normalize";
 import {
 	getCliProcessEnv,
@@ -112,7 +112,7 @@ function runCliCommand(ctx: CliContext, args: string[]): Promise<void> {
 			"--",
 			createWorkspaceIdentifier(ctx.workspace),
 		];
-		// The signal kills the process; Node then emits `error` with an AbortError.
+		// The signal kills the process and Node emits its own AbortError on `error`.
 		const proc = spawn(ctx.binPath, fullArgs, {
 			env: getCliProcessEnv(),
 			signal: ctx.signal,
@@ -136,7 +136,10 @@ function runCliCommand(ctx: CliContext, args: string[]): Promise<void> {
 		});
 
 		// Settle on ENOENT/EACCES/abort; later `close` rejects are then no-ops.
-		proc.on("error", reject);
+		// Rethrow aborts as `throwIfAborted` does, not as Node's wrapper.
+		proc.on("error", (error) => {
+			reject(ctx.signal?.aborted ? toAbortError(ctx.signal.reason) : error);
+		});
 
 		proc.on("close", (code: number | null, signal: NodeJS.Signals | null) => {
 			if (code === 0) {
