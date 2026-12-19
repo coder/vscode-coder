@@ -16,6 +16,7 @@ import {
 } from "./api/models";
 import * as cliExec from "./cli/cliExec";
 import { runDiagnosticCli } from "./command/diagnosticFlow";
+import { recentlyOpened, reusableAuthority } from "./command/workspaceFolders";
 import {
 	requireBaseUrl,
 	type WorkspacePicker,
@@ -36,20 +37,10 @@ import {
 } from "./instrumentation/diagnostics";
 import { WorkspaceOperationTelemetry } from "./instrumentation/workspace";
 import {
-	type DevContainerMode,
-	type WorkspaceOpenSource,
-	WorkspaceOpenTelemetry,
-	type WorkspaceOpenTrace,
-	type WorkspacePickerErrorCategory,
-} from "./instrumentation/workspaceOpen";
-import {
 	LegacyEditorId,
 	currentEditorId,
 	hostEditorId,
-	isRemoteAuthorityCompatible,
 	parseRemoteAuthority,
-	sshHostOf,
-	toLegacyAuthority,
 	toRemoteAuthority,
 } from "./remote/authority";
 import {
@@ -68,11 +59,6 @@ import { maybeAskUrl } from "./ui/prompts";
 import { vscodeProposed } from "./vscode/proposed";
 import { parseNetcheckReport } from "./webviews/netcheck/types";
 import { parseSpeedtestResult } from "./webviews/speedtest/types";
-import {
-	AgentTreeItem,
-	type OpenableTreeItem,
-	WorkspaceTreeItem,
-} from "./workspace/workspacesProvider";
 
 import type {
 	Workspace,
@@ -83,6 +69,7 @@ import type { CoderApi } from "./api/coderApi";
 import type { CliManager } from "./cli/cliManager";
 import type { ServiceContainer } from "./container";
 import type { DeploymentManager } from "./deployment/deploymentManager";
+import type { WorkspacePickerErrorCategory } from "./instrumentation/workspaceOpen";
 import type { Logger } from "./logging/logger";
 import type { LoginCoordinator, LoginMethod } from "./login/loginCoordinator";
 import type { MementoManager } from "./storage/mementoManager";
@@ -92,31 +79,10 @@ import type { SupportBundleKind } from "./supportBundle/types";
 import type { TelemetryService } from "./telemetry/service";
 import type { NetcheckPanelFactory } from "./webviews/netcheck/netcheckPanelFactory";
 import type { SpeedtestPanelFactory } from "./webviews/speedtest/speedtestPanelFactory";
-import type {
-	DuplicateWorkspaceIpc,
-	PongMessage,
-} from "./workspace/duplicateWorkspaceIpc";
-
-/** One entry from the private `_workbench.getRecentlyOpened` command. */
-interface RecentlyOpened {
-	folderUri?: vscode.Uri;
-	workspace?: { configPath?: vscode.Uri };
-}
+import type { OpenableTreeItem } from "./workspace/workspacesProvider";
 
 const NO_SSH_CONFIG_MESSAGE =
 	"No SSH config has been generated yet. It is written when you connect to a workspace.";
-
-interface OpenOptions {
-	workspaceOwner?: string;
-	workspaceName?: string;
-	agentName?: string;
-	folderPath?: string;
-	openRecent?: boolean;
-	source?: WorkspaceOpenSource;
-	/** When false, an absent folderPath opens a bare remote window instead of
-	 *  falling back to the agent's expanded_directory. Defaults to true. */
-	useDefaultDirectory?: boolean;
-}
 
 interface LoginArgs {
 	readonly url?: string;
@@ -148,10 +114,6 @@ type WorkspaceResolution =
 
 type SelectedWorkspace = Extract<WorkspaceResolution, { status: "selected" }>;
 
-type OpenWorkspaceResult =
-	| { readonly status: "opened"; readonly handoff: "folder" | "empty_window" }
-	| { readonly status: "cancelled"; readonly stage: "recent_folder_picker" };
-
 const UPDATE_AND_RESTART_ACTION = "Update and Restart";
 
 const DIAGNOSTIC_VERBS: Readonly<Record<AgentDiagnostic, string>> = {
@@ -165,11 +127,6 @@ const DASHBOARD_PATHS: Readonly<Record<DashboardPage, string>> = {
 	settings: "/settings",
 	sharing: "/settings/sharing",
 };
-
-const openDefaults = {
-	openRecent: false,
-	useDefaultDirectory: true,
-} as const satisfies Partial<OpenOptions>;
 
 /** `owner/name.agent` for CLI commands that target one agent. */
 function toAgentIdentifier(resolved: SelectedWorkspace): string {
@@ -185,13 +142,11 @@ export class Commands {
 	private readonly secretsManager: SecretsManager;
 	private readonly cliManager: CliManager;
 	private readonly loginCoordinator: LoginCoordinator;
-	private readonly duplicateWorkspaceIpc: DuplicateWorkspaceIpc;
 	private readonly speedtestPanelFactory: SpeedtestPanelFactory;
 	private readonly netcheckPanelFactory: NetcheckPanelFactory;
 	private readonly telemetryService: TelemetryService;
 	private readonly authTelemetry: AuthTelemetry;
 	private readonly diagnosticTelemetry: DiagnosticTelemetry;
-	private readonly workspaceOpenTelemetry: WorkspaceOpenTelemetry;
 
 	// These will only be populated when actively connected to a workspace and are
 	// used in commands.  Because commands can be executed by the user, it is not
@@ -209,24 +164,17 @@ export class Commands {
 		serviceContainer: ServiceContainer,
 		private readonly extensionClient: CoderApi,
 		private readonly deploymentManager: DeploymentManager,
-		private readonly workspacePicker: Pick<
-			WorkspacePicker,
-			"pick" | "selectForOpen" | "selectAgent"
-		>,
+		private readonly workspacePicker: Pick<WorkspacePicker, "pick">,
 	) {
 		this.telemetryService = serviceContainer.getTelemetryService();
 		this.authTelemetry = new AuthTelemetry(this.telemetryService);
 		this.diagnosticTelemetry = new DiagnosticTelemetry(this.telemetryService);
-		this.workspaceOpenTelemetry = new WorkspaceOpenTelemetry(
-			this.telemetryService,
-		);
 		this.logger = serviceContainer.getLogger();
 		this.pathResolver = serviceContainer.getPathResolver();
 		this.mementoManager = serviceContainer.getMementoManager();
 		this.secretsManager = serviceContainer.getSecretsManager();
 		this.cliManager = serviceContainer.getCliManager();
 		this.loginCoordinator = serviceContainer.getLoginCoordinator();
-		this.duplicateWorkspaceIpc = serviceContainer.getDuplicateWorkspaceIpc();
 		this.speedtestPanelFactory = serviceContainer.getSpeedtestPanelFactory();
 		this.netcheckPanelFactory = serviceContainer.getNetcheckPanelFactory();
 	}
@@ -947,90 +895,6 @@ export class Commands {
 		);
 	}
 
-	/**
-	 * Open a workspace or agent that is showing in the sidebar.
-	 *
-	 * This builds the host name and passes it to the VS Code Remote SSH
-	 * extension.
-
-	 * Throw if not logged into a deployment.
-	 */
-	public async openFromSidebar(item: OpenableTreeItem): Promise<void> {
-		if (item instanceof AgentTreeItem) {
-			await this.openWorkspaceFromSidebar(item.workspace, item.agent);
-		} else if (item instanceof WorkspaceTreeItem) {
-			await this.openWorkspaceFromSidebar(item.workspace);
-		} else if (item) {
-			throw new TypeError("Unable to open unknown sidebar item");
-		} else {
-			// If there is no tree item, then the user manually ran this command.
-			// Default to the regular open instead.
-			await this.open({ source: "sidebar_fallback" });
-		}
-	}
-
-	/**
-	 * Open a workspace, or one of its agents, that the sidebar lists.
-	 *
-	 * Throws if not logged into a deployment.
-	 */
-	public async openWorkspaceFromSidebar(
-		workspace: Workspace,
-		agent?: WorkspaceAgent,
-	): Promise<void> {
-		const baseUrl = requireBaseUrl(this.extensionClient);
-		if (agent) {
-			await this.workspaceOpenTelemetry.traceOpen(
-				"sidebar_agent",
-				{ workspace, agent },
-				(telemetry) =>
-					this.runOpenAgentItem(baseUrl, workspace, agent, telemetry),
-			);
-		} else {
-			await this.workspaceOpenTelemetry.traceOpen(
-				"sidebar_workspace",
-				{ workspace },
-				(telemetry) => this.runOpenWorkspaceItem(baseUrl, workspace, telemetry),
-			);
-		}
-	}
-
-	private async runOpenAgentItem(
-		baseUrl: string,
-		workspace: Workspace,
-		agent: WorkspaceAgent,
-		telemetry: WorkspaceOpenTrace,
-	): Promise<boolean> {
-		const result = await this.openWorkspace(baseUrl, workspace, agent, {
-			openRecent: true,
-		});
-		return recordOpenResult(telemetry, { workspace, agent }, result);
-	}
-
-	private async runOpenWorkspaceItem(
-		baseUrl: string,
-		workspace: Workspace,
-		telemetry: WorkspaceOpenTrace,
-	): Promise<boolean> {
-		const selection = await this.workspacePicker.selectAgent(
-			workspace,
-			undefined,
-			telemetry,
-		);
-		if (!selection) {
-			return false;
-		}
-		const result = await this.openWorkspace(
-			baseUrl,
-			workspace,
-			selection.agent,
-			{
-				openRecent: true,
-			},
-		);
-		return recordOpenResult(telemetry, selection, result);
-	}
-
 	public async openAppStatus(app: cliExec.AppStatusTarget): Promise<void> {
 		// Launch and run command in terminal if command is provided
 		const command = app.command;
@@ -1051,178 +915,6 @@ export class Commands {
 		vscode.window.showInformationMessage(escapeNotificationLinks(app.name), {
 			detail: `Agent: ${app.agentName || "Unknown"}`,
 		});
-	}
-
-	/**
-	 * Open a workspace belonging to the currently logged-in deployment.
-	 *
-	 * If no workspace is provided, ask the user for one.  If no agent is
-	 * provided, use the first or ask the user if there are multiple.
-	 *
-	 * Throw if not logged into a deployment or if a matching workspace or agent
-	 * cannot be found.
-	 */
-	public async open(options: OpenOptions = {}): Promise<boolean> {
-		const { source = "command", ...rest } = { ...openDefaults, ...options };
-		return this.workspaceOpenTelemetry.traceOpen(
-			source,
-			undefined,
-			(telemetry) => this.runOpen(rest, telemetry),
-		);
-	}
-
-	private async runOpen(
-		options: Omit<OpenOptions, "source">,
-		telemetry: WorkspaceOpenTrace,
-	): Promise<boolean> {
-		const {
-			workspaceOwner,
-			workspaceName,
-			agentName,
-			folderPath,
-			openRecent,
-			useDefaultDirectory,
-		} = options;
-		const baseUrl = requireBaseUrl(this.extensionClient);
-
-		const selection = await this.workspacePicker.selectForOpen(telemetry, {
-			workspaceOwner,
-			workspaceName,
-			agentName,
-		});
-		if (!selection) {
-			return false;
-		}
-		const { workspace, agent } = selection;
-
-		const result = await this.openWorkspace(baseUrl, workspace, agent, {
-			folderPath,
-			openRecent,
-			useDefaultDirectory,
-		});
-		return recordOpenResult(telemetry, selection, result);
-	}
-
-	/**
-	 * Open a devcontainer from a workspace belonging to the currently logged-in deployment.
-	 *
-	 * Throw if not logged into a deployment.
-	 */
-	public async openDevContainer(
-		workspaceOwner: string,
-		workspaceName: string,
-		workspaceAgent: string,
-		devContainerName: string,
-		devContainerFolder: string,
-		localWorkspaceFolder = "",
-		localConfigFile = "",
-	): Promise<void> {
-		const mode: DevContainerMode = localWorkspaceFolder
-			? "dev_container"
-			: "attached_container";
-		await this.workspaceOpenTelemetry.traceDevContainer(mode, () =>
-			this.runOpenDevContainer(
-				workspaceOwner,
-				workspaceName,
-				workspaceAgent,
-				devContainerName,
-				devContainerFolder,
-				localWorkspaceFolder,
-				localConfigFile,
-			),
-		);
-	}
-
-	/** Recently opened folders, and every entry including workspace files. */
-	private async recentlyOpened(): Promise<{
-		folders: vscode.Uri[];
-		entries: vscode.Uri[];
-	}> {
-		let recents: RecentlyOpened[] = [];
-		try {
-			// Private command; without it there is just no history to reuse.
-			const output: { workspaces?: RecentlyOpened[] } =
-				await vscode.commands.executeCommand("_workbench.getRecentlyOpened");
-			recents = output?.workspaces ?? [];
-		} catch (error) {
-			this.logger.warn("Failed to read recently opened folders", error);
-		}
-		return {
-			folders: recents.flatMap((recent) => recent.folderUri ?? []),
-			entries: recents.flatMap(
-				(recent) => recent.folderUri ?? recent.workspace?.configPath ?? [],
-			),
-		};
-	}
-
-	/**
-	 * The host this workspace was last opened on, or this editor's own. Only the
-	 * host carries over, never a recent entry's authority itself: that can name
-	 * another devcontainer of the same workspace.
-	 */
-	private reusableAuthority(recents: vscode.Uri[], target: string): string {
-		const legacyAuthority = toLegacyAuthority(target);
-		const legacyHost = sshHostOf(legacyAuthority);
-		const currentHost = sshHostOf(target);
-		const lastUsed = recents
-			.map((uri) => sshHostOf(uri.authority))
-			.find((host) => host === currentHost || host === legacyHost);
-		return lastUsed === legacyHost ? legacyAuthority : target;
-	}
-
-	private async runOpenDevContainer(
-		workspaceOwner: string,
-		workspaceName: string,
-		workspaceAgent: string,
-		devContainerName: string,
-		devContainerFolder: string,
-		localWorkspaceFolder: string,
-		localConfigFile: string,
-	): Promise<void> {
-		const baseUrl = requireBaseUrl(this.extensionClient);
-
-		const remoteAuthority = toRemoteAuthority(
-			baseUrl,
-			workspaceOwner,
-			workspaceName,
-			workspaceAgent,
-		);
-
-		const hostPath = localWorkspaceFolder || undefined;
-		const configFile =
-			hostPath && localConfigFile
-				? {
-						path: localConfigFile,
-						scheme: "vscode-fileHost",
-					}
-				: undefined;
-		const devContainer = Buffer.from(
-			JSON.stringify({
-				containerName: devContainerName,
-				hostPath,
-				configFile,
-				localDocker: false,
-			}),
-			"utf-8",
-		).toString("hex");
-
-		const type = localWorkspaceFolder ? "dev-container" : "attached-container";
-		const target = `${type}+${devContainer}@${remoteAuthority}`;
-
-		const { entries } = await this.recentlyOpened();
-		const authority = this.reusableAuthority(entries, target);
-
-		this.logger.info("Opening devcontainer", { remoteAuthority: authority });
-
-		// Only set the memento when opening a new folder
-		await this.mementoManager.setStartupMode("start");
-		await this.openRemoteFolder(
-			vscode.Uri.from({
-				scheme: "vscode-remote",
-				authority,
-				path: devContainerFolder,
-			}),
-		);
 	}
 
 	/**
@@ -1385,11 +1077,7 @@ export class Commands {
 			agentName,
 			client: this.extensionClient,
 			workspaceId: createWorkspaceIdentifier(workspace),
-			remoteAuthority: await this.toWorkspaceAuthority(
-				this.extensionClient,
-				workspace,
-				agentName,
-			),
+			remoteAuthority: await this.toWorkspaceAuthority(workspace, agentName),
 		};
 	}
 
@@ -1398,16 +1086,15 @@ export class Commands {
 	 * first agent like the CLI does.
 	 */
 	private async toWorkspaceAuthority(
-		client: CoderApi,
 		workspace: Workspace,
-		agentName?: string,
+		agentName: string | undefined,
 	): Promise<string | undefined> {
-		const baseUrl = client.getAxiosInstance().defaults.baseURL;
+		const baseUrl = this.extensionClient.getHost();
 		if (!baseUrl) {
 			return undefined;
 		}
-		const { entries } = await this.recentlyOpened();
-		return this.reusableAuthority(
+		const { entries } = await recentlyOpened(this.logger);
+		return reusableAuthority(
 			entries,
 			toRemoteAuthority(
 				baseUrl,
@@ -1422,10 +1109,7 @@ export class Commands {
 	private async resolveCliEnv(
 		client: CoderApi,
 	): Promise<cliExec.CliEnv & { featureSet: CliFeatureSet }> {
-		const baseUrl = client.getAxiosInstance().defaults.baseURL;
-		if (!baseUrl) {
-			throw new Error("You are not logged in");
-		}
+		const baseUrl = requireBaseUrl(client);
 		const safeHost = toSafeHost(baseUrl);
 		const binary =
 			(await this.cliManager.locateBinary(baseUrl)) ??
@@ -1443,205 +1127,6 @@ export class Commands {
 		});
 		return { binary, configs, auth, featureSet };
 	}
-
-	/**
-	 * Given a workspace and agent, build the host name, find a directory to open,
-	 * and pass both to the Remote SSH plugin in the form of a remote authority
-	 * URI.
-	 *
-	 * If provided, folderPath is always used, otherwise expanded_directory from
-	 * the agent is used.
-	 */
-	private async openWorkspace(
-		baseUrl: string,
-		workspace: Workspace,
-		agent: WorkspaceAgent,
-		options: Pick<
-			OpenOptions,
-			"folderPath" | "openRecent" | "useDefaultDirectory"
-		> = {},
-	): Promise<OpenWorkspaceResult> {
-		const { openRecent, useDefaultDirectory } = {
-			...openDefaults,
-			...options,
-		};
-		let { folderPath } = options;
-		let remoteAuthority = toRemoteAuthority(
-			baseUrl,
-			workspace.owner_name,
-			workspace.name,
-			agent.name,
-		);
-
-		if (!folderPath && useDefaultDirectory) {
-			folderPath = agent.expanded_directory;
-		}
-
-		const { folders, entries } = await this.recentlyOpened();
-		// If the agent had no folder or we have been asked to open the most recent,
-		// we can try to open a recently opened folder/workspace.
-		if (!folderPath || openRecent) {
-			// One entry per folder: the same path can be in the list once per host.
-			const paths = [
-				...new Set(
-					folders
-						.filter((uri) =>
-							isRemoteAuthorityCompatible(uri.authority, remoteAuthority),
-						)
-						.map((uri) => uri.path),
-				),
-			];
-			// openRecent will always use the most recent.  Otherwise, if there are
-			// multiple we ask the user which to use.
-			if (paths.length === 1 || (paths.length > 1 && openRecent)) {
-				folderPath = paths[0];
-			} else if (paths.length > 1) {
-				folderPath = await vscode.window.showQuickPick(paths, {
-					title: "Select a recently opened folder",
-				});
-				if (!folderPath) {
-					// User aborted.
-					return { status: "cancelled", stage: "recent_folder_picker" };
-				}
-			}
-		}
-		remoteAuthority = this.reusableAuthority(entries, remoteAuthority);
-
-		// Only set the memento when opening a new folder/window
-		await this.mementoManager.setStartupMode("start");
-
-		this.logger.info("Opening remote workspace", {
-			remoteAuthority,
-			workspace: `${workspace.owner_name}/${workspace.name}`,
-			agent: agent.name,
-			handoff: folderPath ? "folder" : "empty_window",
-		});
-
-		if (folderPath) {
-			await this.openRemoteFolder(
-				vscode.Uri.from({
-					scheme: "vscode-remote",
-					authority: remoteAuthority,
-					path: folderPath,
-				}),
-			);
-			return { status: "opened", handoff: "folder" };
-		}
-
-		const otherWindow = this.duplicateWorkspaceIpc.sendPing(remoteAuthority);
-		// This opens the workspace without an active folder opened.
-		await vscode.commands.executeCommand("vscode.newWindow", {
-			remoteAuthority,
-			reuseWindow: canReuseWindow(),
-		});
-		void otherWindow.then((pong) =>
-			this.notifyIfOpenElsewhere(pong, remoteAuthority),
-		);
-		return { status: "opened", handoff: "empty_window" };
-	}
-
-	private async openRemoteFolder(folder: vscode.Uri): Promise<void> {
-		const reuseWindow = canReuseWindow();
-		const otherWindow = this.duplicateWorkspaceIpc.sendPing(folder.authority);
-		await vscode.commands.executeCommand(
-			"vscode.openFolder",
-			folder,
-			!reuseWindow,
-		);
-		// Safe after the open: on an exact match VS Code focuses the other window
-		// instead of reloading this one, so this window is still here to close.
-		void otherWindow.then((pong) =>
-			reuseWindow
-				? this.closeIfOpenElsewhere(pong, folder)
-				: this.notifyIfOpenElsewhere(pong, folder.authority),
-		);
-	}
-
-	private async closeIfOpenElsewhere(
-		pong: PongMessage | undefined,
-		folder: vscode.Uri,
-	): Promise<void> {
-		const otherWindowHasFolder = pong?.workspaceUri === folder.toString();
-		const hasUnsavedChanges = vscode.workspace.textDocuments.some(
-			(doc) => doc.isDirty,
-		);
-		if (!otherWindowHasFolder || hasUnsavedChanges) {
-			this.notifyIfOpenElsewhere(pong, folder.authority);
-			return;
-		}
-		const closeAction = "Close Window";
-		const choice = await vscodeProposed.window.showInformationMessage(
-			"This folder is already open in another window.",
-			{
-				useCustom: true,
-				modal: true,
-				detail: "You can close this window and keep working in the other one.",
-			},
-			closeAction,
-		);
-		if (choice === closeAction) {
-			this.logger.info("Folder is open in another window, closing this one");
-			await vscode.commands.executeCommand("workbench.action.closeWindow");
-		}
-	}
-
-	private notifyIfOpenElsewhere(
-		pong: PongMessage | undefined,
-		remoteAuthority: string,
-	): void {
-		if (pong) {
-			this.showMultiWindowNotification(pong, remoteAuthority);
-		}
-	}
-
-	// VS Code may dismiss a non-modal info message without resolving the
-	// thenable, so this must not be awaited from the open path.
-	private showMultiWindowNotification(
-		pong: PongMessage,
-		remoteAuthority: string,
-	): void {
-		const duplicateAction = "Duplicate Window";
-		const openEmptyAction = "Open Without Folder";
-		vscode.window
-			.showInformationMessage(
-				"This workspace is already open in another window.",
-				duplicateAction,
-				openEmptyAction,
-			)
-			.then(async (choice) => {
-				if (choice === duplicateAction) {
-					await this.duplicateWorkspaceIpc.sendDuplicate(pong.sessionId);
-				} else if (choice === openEmptyAction) {
-					await vscode.commands.executeCommand("vscode.newWindow", {
-						remoteAuthority,
-						reuseWindow: canReuseWindow(),
-					});
-				}
-			})
-			.then(undefined, (err: unknown) => {
-				this.logger.error(
-					`Multi-window notification failed for ${remoteAuthority}`,
-					err,
-				);
-			});
-	}
-}
-
-function canReuseWindow(): boolean {
-	return !vscode.workspace.workspaceFolders?.length;
-}
-
-function recordOpenResult(
-	telemetry: WorkspaceOpenTrace,
-	selection: { readonly workspace: Workspace; readonly agent: WorkspaceAgent },
-	result: OpenWorkspaceResult,
-): boolean {
-	if (result.status === "cancelled") {
-		telemetry.abort(result.stage, selection);
-		return false;
-	}
-	telemetry.handoff(result.handoff);
-	return true;
 }
 
 async function openFile(filePath: string): Promise<void> {

@@ -62,17 +62,18 @@ function setup() {
 	const commands = {
 		login: vi.fn(() => Promise.resolve()),
 		openAppStatus: vi.fn(() => Promise.resolve()),
-		openWorkspaceFromSidebar: vi.fn(() => Promise.resolve()),
 		openWorkspaceInDashboard: vi.fn(() => Promise.resolve()),
 		pingWorkspace: vi.fn(() => Promise.resolve()),
 		speedTest: vi.fn(() => Promise.resolve()),
 		supportBundle: vi.fn(() => Promise.resolve(undefined)),
 	} satisfies ConstructorParameters<typeof WorkspacesPanelProvider>[2];
+	const editor = { openWorkspaceFromSidebar: vi.fn(() => Promise.resolve()) };
 	const actions = { run: vi.fn(() => Promise.resolve()) };
 	const provider = new WorkspacesPanelProvider(
 		vscode.Uri.file("/test"),
 		store,
 		commands,
+		editor,
 		actions,
 		createMockLogger(),
 	);
@@ -115,6 +116,7 @@ function setup() {
 		client,
 		store,
 		commands,
+		editor,
 		actions,
 		provider,
 		resolveView,
@@ -300,7 +302,7 @@ describe("WorkspacesPanelProvider", () => {
 	])("opens $name", async ({ params, agent: agentName }) => {
 		const h = await shown([alice()]);
 		await h.send(WorkspacesApi.openWorkspace, params);
-		expect(h.commands.openWorkspaceFromSidebar).toHaveBeenCalledWith(
+		expect(h.editor.openWorkspaceFromSidebar).toHaveBeenCalledWith(
 			expect.objectContaining({ name: "dev", owner_name: "alice" }),
 			agentName && expect.objectContaining({ name: agentName }),
 		);
@@ -435,7 +437,7 @@ describe("WorkspacesPanelProvider", () => {
 		},
 	])("reports opening $name", async ({ params, reported }) => {
 		const h = await shown([alice()]);
-		h.commands.openWorkspaceFromSidebar.mockRejectedValueOnce(
+		h.editor.openWorkspaceFromSidebar.mockRejectedValueOnce(
 			new Error(reported),
 		);
 		await h.send(WorkspacesApi.openWorkspace, params);
