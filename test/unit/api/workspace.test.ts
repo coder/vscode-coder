@@ -12,6 +12,7 @@ import {
 	updateWorkspaceViaApi,
 	type BuildContext,
 } from "@/api/workspace";
+import { AbortError } from "@/error/abort";
 
 import { workspace as createWorkspace } from "@repo/mocks";
 
@@ -140,6 +141,9 @@ function controlSpawn() {
 	return {
 		spawned,
 		stdinEnd: proc.stdin.end,
+		stdout(data: string) {
+			proc.stdout.emit("data", Buffer.from(data));
+		},
 		stderr(data: string) {
 			proc.stderr.emit("data", Buffer.from(data));
 		},
@@ -407,6 +411,31 @@ describe("startWorkspace", () => {
 			"testuser/test-workspace",
 		]);
 		expect(restClient.getWorkspace).toHaveBeenCalledWith(ctx.workspace.id);
+	});
+
+	it("kills coder start and drops its output when aborted", async () => {
+		const { ctx, restClient } = createUpdateCtx({
+			workspace: { latest_build: { status: "stopped", transition: "stop" } },
+		});
+		const abort = new AbortController();
+		const sp = controlSpawn();
+
+		const result = startWorkspace({ ...ctx, signal: abort.signal });
+		await sp.spawned;
+		sp.stdout("before abort");
+		abort.abort();
+		sp.stdout("after abort");
+		// Node emits an AbortError on `error` after killing the process.
+		await sp.error(new AbortError());
+
+		await expect(result).rejects.toThrow(AbortError);
+		expect(spawn).toHaveBeenCalledWith(
+			"/usr/bin/coder",
+			expect.any(Array),
+			expect.objectContaining({ signal: abort.signal }),
+		);
+		expect(ctx.write).toHaveBeenCalledExactlyOnceWith("before abort");
+		expect(restClient.getWorkspace).not.toHaveBeenCalled();
 	});
 
 	it("no-ops when the workspace is already running", async () => {

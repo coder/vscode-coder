@@ -112,22 +112,30 @@ function runCliCommand(ctx: CliContext, args: string[]): Promise<void> {
 			"--",
 			createWorkspaceIdentifier(ctx.workspace),
 		];
-		const proc = spawn(ctx.binPath, fullArgs, { env: getCliProcessEnv() });
+		// The signal kills the process; Node then emits `error` with an AbortError.
+		const proc = spawn(ctx.binPath, fullArgs, {
+			env: getCliProcessEnv(),
+			signal: ctx.signal,
+		});
 		// Unexpected prompts EOF instead of hanging forever.
 		proc.stdin.end();
 
+		// Output buffered before the kill can outlive the caller's channel.
+		const write = (text: string) => {
+			if (!ctx.signal?.aborted) ctx.write(text);
+		};
 		proc.stdout.on("data", (data: Buffer) => {
-			ctx.write(data.toString());
+			write(data.toString());
 		});
 
 		let capturedStderr = "";
 		proc.stderr.on("data", (data: Buffer) => {
 			const text = data.toString();
-			ctx.write(text);
+			write(text);
 			capturedStderr += text;
 		});
 
-		// Settle on ENOENT/EACCES; later `close` rejects are then no-ops.
+		// Settle on ENOENT/EACCES/abort; later `close` rejects are then no-ops.
 		proc.on("error", reject);
 
 		proc.on("close", (code: number | null, signal: NodeJS.Signals | null) => {
