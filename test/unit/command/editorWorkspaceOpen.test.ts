@@ -14,6 +14,7 @@ import {
 	mockRecentlyOpened,
 	openedAuthority,
 	useEditor,
+	useRemoteSshExtension,
 } from "../../mocks/testHelpers";
 
 import type { WorkspaceAgent } from "coder/site/src/api/typesGenerated";
@@ -98,9 +99,7 @@ describe("openWorkspace", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		useEditor("cursor");
-		vi.mocked(vscode.extensions.getExtension).mockReturnValue({
-			id: "anysphere.remote-ssh",
-		} as vscode.Extension<unknown>);
+		useRemoteSshExtension();
 	});
 
 	it.each([true, false])(
@@ -179,9 +178,7 @@ describe("opening a workspace that is open in another window", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		useEditor("cursor");
-		vi.mocked(vscode.extensions.getExtension).mockReturnValue({
-			id: "anysphere.remote-ssh",
-		} as vscode.Extension<unknown>);
+		useRemoteSshExtension();
 	});
 
 	async function openFromWindow({

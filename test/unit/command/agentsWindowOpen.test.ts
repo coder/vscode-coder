@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
 
-import { AgentsWindowOpen } from "@/command/agentsWindowOpen";
-import { SessionStore } from "@/deployment/sessionStore";
+import { openInAgentsWindow } from "@/command/agentsWindowOpen";
 import { WorkspaceOpenTelemetry } from "@/instrumentation/workspaceOpen";
 import { type Compatibility, ConnectionSetup } from "@/remote/connectionSetup";
 import { MementoManager } from "@/storage/mementoManager";
@@ -14,13 +13,13 @@ import { createTestCoderApi } from "../../mocks/coderApi";
 import { createMockServiceContainer } from "../../mocks/serviceContainer";
 import { createTelemetryHarness } from "../../mocks/telemetry";
 import {
-	createMockUser,
 	InMemoryMemento,
 	MockConfigurationProvider,
 	MockContextManager,
 	MockEventStream,
 	MockProgressReporter,
 	mockRecentlyOpened,
+	TestSessionStore,
 } from "../../mocks/testHelpers";
 
 import type {
@@ -50,7 +49,7 @@ const COMPATIBILITY: Compatibility = {
 	sessionApp: "vscode",
 };
 
-function workspaceWith(
+function fooBarWorkspace(
 	agentProps: Partial<WorkspaceAgent> = {},
 	props: Parameters<typeof workspace>[0] = {},
 ): Workspace {
@@ -66,11 +65,7 @@ function setup(picked: Workspace, recents: string[] = []) {
 	new MockConfigurationProvider();
 	new MockProgressReporter();
 	mockRecentlyOpened(recents, FOLDER);
-	const session = new SessionStore();
-	session.signIn(
-		{ url: BASE_URL, safeHostname: "dev.coder.com" },
-		createMockUser(),
-	);
+	const session = new TestSessionStore();
 	const stream = new MockEventStream<ServerSentEvent>();
 	const client = createTestCoderApi({
 		baseUrl: BASE_URL,
@@ -104,17 +99,14 @@ function setup(picked: Workspace, recents: string[] = []) {
 			agent: picked.latest_build.resources[0].agents![0],
 		}),
 	};
-	const command = new AgentsWindowOpen(
-		services,
-		client,
+	const openers = {
 		picker,
-		new WorkspaceOpenTelemetry(service),
-		session,
+		telemetry: new WorkspaceOpenTelemetry(service),
 		connectionSetup,
-	);
+	};
 	const open = async () => {
-		const opened = await command.open();
-		const [event] = sink.eventsNamed("workspace.agents_window.open");
+		const opened = await openInAgentsWindow(services, client, session, openers);
+		const [event] = sink.eventsNamed("workspace.open");
 		return { opened, event };
 	};
 	return { open, session, stream, configure, compatibility, write };
@@ -128,12 +120,12 @@ function agentsWindowCall(): unknown {
 		)?.[1];
 }
 
-describe("AgentsWindowOpen", () => {
+describe("openInAgentsWindow", () => {
 	beforeEach(() => vi.clearAllMocks());
 
 	it("writes ~/.ssh/config and opens the template's directory", async () => {
 		const { open, write } = setup(
-			workspaceWith({ expanded_directory: FOLDER }),
+			fooBarWorkspace({ expanded_directory: FOLDER }),
 		);
 
 		const { opened, event } = await open();
@@ -152,12 +144,13 @@ describe("AgentsWindowOpen", () => {
 		});
 		expect(event.properties).toMatchObject({
 			result: "success",
+			source: "agents_window",
 			handoff: "folder",
 		});
 	});
 
 	it("falls back to the folder last opened on the workspace", async () => {
-		const { open } = setup(workspaceWith(), [AUTHORITY]);
+		const { open } = setup(fooBarWorkspace(), [AUTHORITY]);
 
 		await open();
 
@@ -167,7 +160,7 @@ describe("AgentsWindowOpen", () => {
 	});
 
 	it("explains a missing folder instead of opening", async () => {
-		const { open } = setup(workspaceWith());
+		const { open } = setup(fooBarWorkspace());
 
 		const { opened, event } = await open();
 
@@ -184,14 +177,14 @@ describe("AgentsWindowOpen", () => {
 
 	it("never configures the CLI after the session changes", async () => {
 		const { open, session, configure, compatibility, write } = setup(
-			workspaceWith({ expanded_directory: FOLDER }),
+			fooBarWorkspace({ expanded_directory: FOLDER }),
 		);
 		const deferred = Promise.withResolvers<Compatibility>();
 		compatibility.mockReturnValueOnce(deferred.promise);
 
 		const pending = open();
 		await vi.waitFor(() => expect(compatibility).toHaveBeenCalledOnce());
-		session.signOut(null);
+		session.signOut();
 		deferred.resolve(COMPATIBILITY);
 		const { opened, event } = await pending;
 
@@ -207,7 +200,7 @@ describe("AgentsWindowOpen", () => {
 
 	it("closes the watch when the start prompt is dismissed", async () => {
 		const { open, stream, write } = setup(
-			workspaceWith({}, { latest_build: { status: "stopped" } }),
+			fooBarWorkspace({}, { latest_build: { status: "stopped" } }),
 		);
 		vi.mocked(vscode.window.showInformationMessage).mockResolvedValueOnce(
 			undefined,

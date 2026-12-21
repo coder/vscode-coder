@@ -6,18 +6,18 @@ new ones live in `CONVENTIONS.md`.
 
 ## Event index
 
-| Category                                        | Events                                                                                                                                                                                                                                                                                                 |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [Activation](#activation)                       | `activation`, `activation.deployment_init`                                                                                                                                                                                                                                                             |
-| [Auth](#auth)                                   | `auth.login`, `auth.logout`, `auth.login_prompted`, `auth.token_refresh.completed`, `auth.unauthorized_intercepted`, `auth.session_lookup`, `auth.credential.store`, `auth.credential.clear`, `auth.token_refresh.deduped`                                                                             |
-| [CLI](#cli)                                     | `cli.resolve`, `cli.download`, `cli.configure`                                                                                                                                                                                                                                                         |
-| [Commands](#commands)                           | `command.invoked`, `command.diagnostic.completed`                                                                                                                                                                                                                                                      |
-| [Deployment](#deployment)                       | `deployment.suspended`, `deployment.recovered`, `deployment.cross_window.detected`, `deployment.auth_config.recovery_failed`                                                                                                                                                                           |
-| [Remote setup](#remote-setup)                   | `remote.setup`                                                                                                                                                                                                                                                                                         |
-| [SSH](#ssh)                                     | `ssh.process.discovered`, `ssh.process.lost`, `ssh.process.recovered`, `ssh.process.replaced`, `ssh.process.disposed`, `ssh.connection.failed`, `ssh.network.sampled`                                                                                                                                  |
-| [HTTP](#http)                                   | `http.requests`                                                                                                                                                                                                                                                                                        |
-| [WebSocket connections](#websocket-connections) | `connection.state_transitioned`, `connection.opened`, `connection.dropped`, `connection.reconnect_resolved`, `connection.unreachable`                                                                                                                                                                  |
-| [Workspace](#workspace)                         | `workspace.{start,stop,restart,update,delete}.triggered`, `workspace.start.prompted`, `workspace.update.prompted`, `workspace.open`, `workspace.picker.prompted`, `workspace.dev_container.open`, `workspace.agents_window.open`, `workspace.state_transitioned`, `workspace.agent.state_transitioned` |
+| Category                                        | Events                                                                                                                                                                                                                                                                 |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Activation](#activation)                       | `activation`, `activation.deployment_init`                                                                                                                                                                                                                             |
+| [Auth](#auth)                                   | `auth.login`, `auth.logout`, `auth.login_prompted`, `auth.token_refresh.completed`, `auth.unauthorized_intercepted`, `auth.session_lookup`, `auth.credential.store`, `auth.credential.clear`, `auth.token_refresh.deduped`                                             |
+| [CLI](#cli)                                     | `cli.resolve`, `cli.download`, `cli.configure`                                                                                                                                                                                                                         |
+| [Commands](#commands)                           | `command.invoked`, `command.diagnostic.completed`                                                                                                                                                                                                                      |
+| [Deployment](#deployment)                       | `deployment.suspended`, `deployment.recovered`, `deployment.cross_window.detected`, `deployment.auth_config.recovery_failed`                                                                                                                                           |
+| [Remote setup](#remote-setup)                   | `remote.setup`                                                                                                                                                                                                                                                         |
+| [SSH](#ssh)                                     | `ssh.process.discovered`, `ssh.process.lost`, `ssh.process.recovered`, `ssh.process.replaced`, `ssh.process.disposed`, `ssh.connection.failed`, `ssh.network.sampled`                                                                                                  |
+| [HTTP](#http)                                   | `http.requests`                                                                                                                                                                                                                                                        |
+| [WebSocket connections](#websocket-connections) | `connection.state_transitioned`, `connection.opened`, `connection.dropped`, `connection.reconnect_resolved`, `connection.unreachable`                                                                                                                                  |
+| [Workspace](#workspace)                         | `workspace.{start,stop,restart,update,delete}.triggered`, `workspace.start.prompted`, `workspace.update.prompted`, `workspace.open`, `workspace.picker.prompted`, `workspace.dev_container.open`, `workspace.state_transitioned`, `workspace.agent.state_transitioned` |
 
 Signal kinds, which each category groups its events by:
 
@@ -496,7 +496,7 @@ resets on a successful open, so a later outage emits again.
 ## Workspace
 
 Emitted by `WorkspaceOperationTelemetry` (start, stop, restart, update, delete),
-`WorkspaceOpenTelemetry` (open, picker, dev container, Agents window), and
+`WorkspaceOpenTelemetry` (open, picker, dev container), and
 `recordWorkspaceState` / `recordAgentState` (the state-transition events, from
 transitions detected by `WorkspaceStateObserver` / `WorkspaceAgentObserver`).
 
@@ -531,18 +531,22 @@ aborted.
 
 Opening a workspace from any entry point.
 
-| Attribute                             | Values                                                                     |
-| ------------------------------------- | -------------------------------------------------------------------------- |
-| `source`                              | `command`, `sidebar_agent`, `sidebar_workspace`, `sidebar_fallback`, `uri` |
-| `workspace_status`                    | WorkspaceStatus (once a workspace is selected)                             |
-| `workspace_outdated`                  | `true`, `false` (once a workspace is selected)                             |
-| `agent_status`                        | WorkspaceAgentStatus (only when an agent was selected)                     |
-| `agent_lifecycle_state`               | WorkspaceAgentLifecycle (only when an agent was selected)                  |
-| `handoff`                             | `folder`, `empty_window` (how the remote window opened)                    |
-| `abort_stage`                         | `workspace_picker`, `agent_picker`, `recent_folder_picker`                 |
-| `error.type`                          | `fetch_error`, `error`                                                     |
-| `agent.count` (measurement)           | agents in the workspace                                                    |
-| `agent.connected_count` (measurement) | connected agents                                                           |
+| Attribute                             | Values                                                                                                                                           |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `source`                              | `command`, `sidebar_agent`, `sidebar_workspace`, `sidebar_fallback`, `uri`, `agents_window`                                                      |
+| `workspace_status`                    | WorkspaceStatus (once a workspace is selected)                                                                                                   |
+| `workspace_outdated`                  | `true`, `false` (once a workspace is selected)                                                                                                   |
+| `agent_status`                        | WorkspaceAgentStatus (only when an agent was selected)                                                                                           |
+| `agent_lifecycle_state`               | WorkspaceAgentLifecycle (only when an agent was selected)                                                                                        |
+| `handoff`                             | `folder`, `empty_window` (how the remote window opened)                                                                                          |
+| `abort_stage`                         | `workspace_picker`, `agent_picker`, `recent_folder_picker`, `start_prompt`, `no_folder`, `session_changed` (the last three from `agents_window`) |
+| `error.type`                          | `fetch_error`, `error`                                                                                                                           |
+| `agent.count` (measurement)           | agents in the workspace                                                                                                                          |
+| `agent.connected_count` (measurement) | connected agents                                                                                                                                 |
+
+The `agents_window` source starts the workspace and writes its SSH config
+before handing off, recording the `cli_resolve` and `compatibility_check`
+phases (`workspace.open.<name>`).
 
 #### `workspace.picker.prompted`
 
@@ -560,23 +564,6 @@ Opening a workspace from any entry point.
 | ------------ | ------------------------------------- |
 | `mode`       | `dev_container`, `attached_container` |
 | `error.type` | `error`                               |
-
-#### `workspace.agents_window.open`
-
-Opening a workspace in the VS Code Agents window: starting it if needed,
-writing its SSH config, and handing it to the Agents window.
-
-| Attribute                                                                         | Values                                                                                                     |
-| --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `workspace_status`, `workspace_outdated`, `agent_status`, `agent_lifecycle_state` | as in `workspace.open`                                                                                     |
-| `handoff`                                                                         | `folder`                                                                                                   |
-| `abort_stage`                                                                     | `workspace_picker`, `agent_picker`, `start_prompt`, `recent_folder_picker`, `no_folder`, `session_changed` |
-| `error.type`                                                                      | `fetch_error`, `error`                                                                                     |
-| `agent.count`, `agent.connected_count` (measurements)                             | as in `workspace.open`                                                                                     |
-
-Phases (`workspace.agents_window.open.<name>`): `cli_resolve`,
-`compatibility_check`, `cli_configure`, `workspace_monitor_setup`,
-`workspace_ready`, `ssh_config_write`.
 
 ### Logs
 

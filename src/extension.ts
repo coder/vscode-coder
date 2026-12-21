@@ -10,7 +10,7 @@ import * as vscode from "vscode";
 import { AnnouncementManager } from "./announcements/manager";
 import { AuthInterceptor } from "./api/authInterceptor";
 import { CoderApi } from "./api/coderApi";
-import { AgentsWindowOpen } from "./command/agentsWindowOpen";
+import { openInAgentsWindow } from "./command/agentsWindowOpen";
 import { EditorWorkspaceOpen } from "./command/editorWorkspaceOpen";
 import { WorkspacePicker } from "./command/workspacePicker";
 import { Commands } from "./commands";
@@ -219,14 +219,6 @@ async function doActivate(
 		picker,
 		openTelemetry,
 	);
-	const agentsWindow = new AgentsWindowOpen(
-		serviceContainer,
-		client,
-		picker,
-		openTelemetry,
-		deploymentManager.session,
-		connectionSetup,
-	);
 
 	// Placeholder tree view for the coderTasks container when not authenticated.
 	// Works around a Cursor bug where containers with all views hidden via `when`
@@ -372,9 +364,12 @@ async function doActivate(
 		commands.switchDeployment.bind(commands),
 	);
 	commandManager.register("coder.open", editor.open.bind(editor));
-	commandManager.register(
-		"coder.openInAgentsWindow",
-		agentsWindow.open.bind(agentsWindow),
+	commandManager.register("coder.openInAgentsWindow", () =>
+		openInAgentsWindow(serviceContainer, client, deploymentManager.session, {
+			picker,
+			telemetry: openTelemetry,
+			connectionSetup,
+		}),
 	);
 	commandManager.register(
 		"coder.openDevContainer",

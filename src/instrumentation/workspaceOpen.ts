@@ -18,7 +18,8 @@ export type WorkspaceOpenSource =
 	| "sidebar_agent"
 	| "sidebar_workspace"
 	| "sidebar_fallback"
-	| "uri";
+	| "uri"
+	| "agents_window";
 
 export type WorkspacePickerSource = "workspace_open" | "diagnostic";
 export type WorkspacePickerErrorCategory = "fetch_error";
@@ -48,7 +49,7 @@ export interface WorkspacePickerTrace {
 	finish(result: WorkspacePickerResult, resultCount: number): void;
 }
 
-export interface WorkspaceOpenTrace {
+export interface WorkspaceOpenTrace extends ConnectionTrace {
 	select(selection: WorkspaceOpenSelection): void;
 	abort(
 		stage: WorkspaceOpenAbortStage,
@@ -58,12 +59,9 @@ export interface WorkspaceOpenTrace {
 	handoff(kind: "folder" | "empty_window"): void;
 }
 
-export type AgentsWindowOpenTrace = WorkspaceOpenTrace & ConnectionTrace;
-
 /**
  * Emits the spans around opening a workspace: `workspace.open`,
- * `workspace.picker.prompted`, `workspace.dev_container.open`, and
- * `workspace.agents_window.open`.
+ * `workspace.picker.prompted`, and `workspace.dev_container.open`.
  */
 export class WorkspaceOpenTelemetry {
 	public constructor(private readonly telemetry: TelemetryReporter) {}
@@ -73,13 +71,22 @@ export class WorkspaceOpenTelemetry {
 		selection: WorkspaceOpenSelection | undefined,
 		fn: (trace: WorkspaceOpenTrace) => Promise<boolean>,
 	): Promise<boolean> {
-		return this.traceOpening("workspace.open", { source }, (span) => {
-			const trace = new SpanWorkspaceOpenTrace(span);
-			if (selection) {
-				trace.select(selection);
-			}
-			return fn(trace);
-		});
+		return this.traceRethrowing(
+			"workspace.open",
+			{ source },
+			false,
+			async (span) => {
+				const trace = new SpanWorkspaceOpenTrace(span);
+				if (selection) {
+					trace.select(selection);
+				}
+				const opened = await fn(trace);
+				if (!opened) {
+					span.markAborted();
+				}
+				return opened;
+			},
+		);
 	}
 
 	public tracePicker(
@@ -103,29 +110,6 @@ export class WorkspaceOpenTelemetry {
 			undefined,
 			fn,
 		);
-	}
-
-	public traceAgentsWindow(
-		fn: (trace: AgentsWindowOpenTrace) => Promise<boolean>,
-	): Promise<boolean> {
-		return this.traceOpening("workspace.agents_window.open", {}, (span) =>
-			fn(new SpanAgentsWindowOpenTrace(span)),
-		);
-	}
-
-	/** Like {@link traceRethrowing}, marking the span aborted when nothing opened. */
-	private traceOpening(
-		eventName: string,
-		properties: CallerProperties,
-		fn: (span: Span) => Promise<boolean>,
-	): Promise<boolean> {
-		return this.traceRethrowing(eventName, properties, false, async (span) => {
-			const opened = await fn(span);
-			if (!opened) {
-				span.markAborted();
-			}
-			return opened;
-		});
 	}
 
 	/**
@@ -178,7 +162,7 @@ class SpanWorkspacePickerTrace implements WorkspacePickerTrace {
 }
 
 class SpanWorkspaceOpenTrace implements WorkspaceOpenTrace {
-	public constructor(protected readonly span: Span) {}
+	public constructor(private readonly span: Span) {}
 
 	public select(selection: WorkspaceOpenSelection): void {
 		recordWorkspaceContext(this.span, selection.workspace, selection.agent);
@@ -201,12 +185,7 @@ class SpanWorkspaceOpenTrace implements WorkspaceOpenTrace {
 	public handoff(kind: "folder" | "empty_window"): void {
 		this.span.setProperty("handoff", kind);
 	}
-}
 
-class SpanAgentsWindowOpenTrace
-	extends SpanWorkspaceOpenTrace
-	implements AgentsWindowOpenTrace
-{
 	public phase<T>(name: ConnectionPhase, fn: () => Promise<T>): Promise<T> {
 		return this.span.phase(name, fn);
 	}
