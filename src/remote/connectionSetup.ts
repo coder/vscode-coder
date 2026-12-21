@@ -323,9 +323,8 @@ export class ConnectionSetup {
 			.get<string[]>("sshConfig", []);
 		const userConfig = parseSshConfig(userConfigSsh);
 
-		// Only the Agents path (no configFile) checks, so an editor connection
-		// never fails here.
-		const editorConfigPath = configFile ? undefined : getRemoteSshConfigFile();
+		// The editor path writes to this file itself, so only Agents checks it.
+		const editorConfigPath = getRemoteSshConfigFile();
 		if (editorConfigPath && editorConfigPath !== userConfigPath) {
 			await this.checkEditorSshOptions(
 				userConfigPath,
@@ -479,17 +478,10 @@ export class ConnectionSetup {
 		if (!hasCoderSshInclude(editorConfig)) {
 			return;
 		}
-		// An empty value is a removal, which the merge keeps only for keys it did not see.
-		const effective = (cli: Record<string, string>) =>
-			Object.fromEntries(
-				Object.entries(mergeSshConfigValues(cli, settings))
-					.filter(([, value]) => value !== "")
-					.map(([key, value]) => [lowercase(key), value]),
-			);
 		if (
 			!isDeepStrictEqual(
-				effective(cliOptions),
-				effective(parseCoderSshOptions(editorConfig)),
+				effectiveSshOptions(cliOptions, settings),
+				effectiveSshOptions(parseCoderSshOptions(editorConfig), settings),
 			)
 		) {
 			throw new Error(
@@ -591,4 +583,19 @@ export function buildSshProxyCommand(options: ProxyCommandOptions): string {
 	const userSshFlags = getSshFlags(configs);
 	const globalFlags = getGlobalShellFlags(configs, options.cliAuth);
 	return `${escapeProxyCommandPath(options.binaryPath)} ${globalFlags.join(" ")} ssh ${[...userSshFlags, ...internalFlags].join(" ")}`;
+}
+
+/**
+ * Merged options with lowercase keys. An empty value is a removal, which the
+ * merge keeps only for keys it did not see.
+ */
+function effectiveSshOptions(
+	cli: Record<string, string>,
+	settings: Record<string, string>,
+): Record<string, string> {
+	return Object.fromEntries(
+		Object.entries(mergeSshConfigValues(cli, settings))
+			.filter(([, value]) => value !== "")
+			.map(([key, value]) => [lowercase(key), value]),
+	);
 }
