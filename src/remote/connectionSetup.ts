@@ -323,16 +323,11 @@ export class ConnectionSetup {
 			.get<string[]>("sshConfig", []);
 		const userConfig = parseSshConfig(userConfigSsh);
 
-		// The editor path writes to this file itself, so only Agents checks it.
-		const editorConfigPath = getRemoteSshConfigFile();
-		if (editorConfigPath && editorConfigPath !== userConfigPath) {
-			await this.checkEditorSshOptions(
-				userConfigPath,
-				editorConfigPath,
-				configSshOptions,
-				userConfig,
-			);
-		}
+		await this.checkEditorSshOptions(
+			userConfigPath,
+			configSshOptions,
+			userConfig,
+		);
 
 		let deploymentSshConfig = {};
 		try {
@@ -470,10 +465,14 @@ export class ConnectionSetup {
 	 */
 	private async checkEditorSshOptions(
 		userConfigPath: string,
-		editorConfigPath: string,
 		cliOptions: Record<string, string>,
 		settings: Record<string, string>,
 	): Promise<void> {
+		// The editor path writes to this file itself, so only Agents checks it.
+		const editorConfigPath = getRemoteSshConfigFile();
+		if (!editorConfigPath || editorConfigPath === userConfigPath) {
+			return;
+		}
 		const editorConfig = await readSshConfig(editorConfigPath);
 		if (!hasCoderSshInclude(editorConfig)) {
 			return;
