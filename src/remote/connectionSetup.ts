@@ -2,6 +2,7 @@ import { isAxiosError } from "axios";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import * as semver from "semver";
 import * as vscode from "vscode";
 
@@ -34,6 +35,7 @@ import { SESSION_TYPE_ENV } from "./environment";
 import {
 	getGitForWindowsSshConfigPath,
 	getSshHomeDir,
+	hasCoderSshInclude,
 	includeCoderSshConfig,
 	type SshValues,
 	mergeSshConfigValues,
@@ -43,6 +45,7 @@ import {
 	validateDeploymentSshOptions,
 	writeCoderSshConfig,
 } from "./sshConfig";
+import { getRemoteSshConfigFile } from "./sshExtension";
 import {
 	computeSshProperties,
 	resolveSshProperties,
@@ -320,6 +323,18 @@ export class ConnectionSetup {
 			.get<string[]>("sshConfig", []);
 		const userConfig = parseSshConfig(userConfigSsh);
 
+		// Only the Agents path (no configFile) checks, so an editor connection
+		// never fails here.
+		const editorConfigPath = configFile ? undefined : getRemoteSshConfigFile();
+		if (editorConfigPath && editorConfigPath !== userConfigPath) {
+			await this.checkEditorSshOptions(
+				userConfigPath,
+				editorConfigPath,
+				configSshOptions,
+				userConfig,
+			);
+		}
+
 		let deploymentSshConfig = {};
 		try {
 			throwIfAborted(signal);
@@ -446,6 +461,39 @@ export class ConnectionSetup {
 			return computeSshProperties(
 				parts.sshHost,
 				`${coderConfigText}\n${userConfigText}`,
+			);
+		}
+	}
+
+	/**
+	 * Both configs include the same generated host file, so writing it with
+	 * different CLI options would change the editor's next connection.
+	 */
+	private async checkEditorSshOptions(
+		userConfigPath: string,
+		editorConfigPath: string,
+		cliOptions: Record<string, string>,
+		settings: Record<string, string>,
+	): Promise<void> {
+		const editorConfig = await readSshConfig(editorConfigPath);
+		if (!hasCoderSshInclude(editorConfig)) {
+			return;
+		}
+		// An empty value is a removal, which the merge keeps only for keys it did not see.
+		const effective = (cli: Record<string, string>) =>
+			Object.fromEntries(
+				Object.entries(mergeSshConfigValues(cli, settings))
+					.filter(([, value]) => value !== "")
+					.map(([key, value]) => [lowercase(key), value]),
+			);
+		if (
+			!isDeepStrictEqual(
+				effective(cliOptions),
+				effective(parseCoderSshOptions(editorConfig)),
+			)
+		) {
+			throw new Error(
+				`"${userConfigPath}" and the editor's "${editorConfigPath}" both include the Coder SSH host but have conflicting "coder config-ssh" options. Match the options, override them in "coder.sshConfig", or remove the Coder Include from "${editorConfigPath}" if you no longer use it.`,
 			);
 		}
 	}
