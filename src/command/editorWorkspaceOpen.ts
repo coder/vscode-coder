@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 
-import { toRemoteAuthority } from "../remote/authority";
+import { toRemoteAuthority, type WorkspaceRef } from "../remote/authority";
 import { getRemoteSshExtension } from "../remote/sshExtension";
 import { vscodeProposed } from "../vscode/proposed";
 import {
@@ -47,6 +47,15 @@ import type {
 
 interface OpenOptions extends WorkspaceLookup, FolderOptions {
 	source?: WorkspaceOpenSource;
+}
+
+interface DevContainerTarget {
+	readonly name: string;
+	/** The folder to open inside the container. */
+	readonly folder: string;
+	/** Unset attaches to a running container instead of a local checkout. */
+	readonly localWorkspaceFolder?: string;
+	readonly localConfigFile?: string;
 }
 
 export class EditorWorkspaceOpen {
@@ -151,48 +160,30 @@ export class EditorWorkspaceOpen {
 	 * Throw if not logged into a deployment.
 	 */
 	public async openDevContainer(
-		workspaceOwner: string,
-		workspaceName: string,
-		workspaceAgent: string,
-		devContainerName: string,
-		devContainerFolder: string,
-		localWorkspaceFolder = "",
-		localConfigFile = "",
+		ref: WorkspaceRef,
+		target: DevContainerTarget,
 	): Promise<void> {
-		const mode: DevContainerMode = localWorkspaceFolder
+		const mode: DevContainerMode = target.localWorkspaceFolder
 			? "dev_container"
 			: "attached_container";
 		await this.telemetry.traceDevContainer(mode, () =>
-			this.runOpenDevContainer(
-				workspaceOwner,
-				workspaceName,
-				workspaceAgent,
-				devContainerName,
-				devContainerFolder,
-				localWorkspaceFolder,
-				localConfigFile,
-			),
+			this.runOpenDevContainer(ref, target),
 		);
 	}
 
 	private async runOpenDevContainer(
-		workspaceOwner: string,
-		workspaceName: string,
-		workspaceAgent: string,
-		devContainerName: string,
-		devContainerFolder: string,
-		localWorkspaceFolder: string,
-		localConfigFile: string,
+		ref: WorkspaceRef,
+		{
+			name,
+			folder,
+			localWorkspaceFolder = "",
+			localConfigFile = "",
+		}: DevContainerTarget,
 	): Promise<void> {
 		this.requireRemoteSsh(false);
 		const baseUrl = requireBaseUrl(this.client);
 
-		const remoteAuthority = toRemoteAuthority(
-			baseUrl,
-			workspaceOwner,
-			workspaceName,
-			workspaceAgent,
-		);
+		const remoteAuthority = toRemoteAuthority(baseUrl, ref);
 
 		const hostPath = localWorkspaceFolder || undefined;
 		const configFile =
@@ -204,7 +195,7 @@ export class EditorWorkspaceOpen {
 				: undefined;
 		const devContainer = Buffer.from(
 			JSON.stringify({
-				containerName: devContainerName,
+				containerName: name,
 				hostPath,
 				configFile,
 				localDocker: false,
@@ -222,7 +213,7 @@ export class EditorWorkspaceOpen {
 
 		// Only set the memento when opening a new folder
 		await this.mementoManager.setStartupMode("start");
-		await this.openRemoteFolder(remoteFolderUri(authority, devContainerFolder));
+		await this.openRemoteFolder(remoteFolderUri(authority, folder));
 	}
 
 	/** Open a folder or a bare remote window through the editor's SSH extension. */

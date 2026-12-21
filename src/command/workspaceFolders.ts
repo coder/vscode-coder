@@ -112,12 +112,11 @@ export function workspaceAuthority(
 	baseUrl: string,
 	{ workspace, agent }: WorkspaceSelection,
 ): string {
-	return toRemoteAuthority(
-		baseUrl,
-		workspace.owner_name,
-		workspace.name,
-		agent.name,
-	);
+	return toRemoteAuthority(baseUrl, {
+		owner: workspace.owner_name,
+		workspace: workspace.name,
+		agent: agent.name,
+	});
 }
 
 export function remoteFolderUri(authority: string, path: string): vscode.Uri {

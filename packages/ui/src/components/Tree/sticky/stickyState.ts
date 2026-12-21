@@ -12,6 +12,13 @@ export interface StickyState {
 
 export const NO_STICKY: StickyState = { ids: [], pushOffset: 0 };
 
+/** Where the tree sits in its scroll container. */
+export interface ScrollMetrics {
+	/** How far the tree's top has scrolled above the viewport. */
+	readonly scrolledPx: number;
+	readonly viewportPx: number;
+}
+
 /**
  * The ancestor chain to pin, like VS Code's findStickyState: the ancestors
  * of the topmost row not covered by the widget, capped by `maxCount` and by
@@ -20,8 +27,7 @@ export const NO_STICKY: StickyState = { ids: [], pushOffset: 0 };
  */
 export function computeStickyState(
 	rows: readonly TreeRowModel[],
-	scrolledPx: number,
-	viewportPx: number,
+	{ scrolledPx, viewportPx }: ScrollMetrics,
 	maxCount: number,
 ): StickyState {
 	const cap = Math.min(

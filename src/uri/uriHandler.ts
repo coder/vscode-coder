@@ -160,8 +160,8 @@ async function handleOpenDevContainer(ctx: UriRouteContext): Promise<void> {
 	const agent = validateAgentName(getRequiredParam(params, "agent"));
 	const devContainerName = getRequiredParam(params, "devContainerName");
 	const devContainerFolder = getRequiredParam(params, "devContainerFolder");
-	const localWorkspaceFolder = params.get("localWorkspaceFolder");
-	const localConfigFile = params.get("localConfigFile");
+	const localWorkspaceFolder = params.get("localWorkspaceFolder") ?? undefined;
+	const localConfigFile = params.get("localConfigFile") ?? undefined;
 
 	if (localConfigFile && !localWorkspaceFolder) {
 		throw new Error(
@@ -177,13 +177,13 @@ async function handleOpenDevContainer(ctx: UriRouteContext): Promise<void> {
 	);
 
 	await editor.openDevContainer(
-		owner,
-		workspace,
-		agent,
-		devContainerName,
-		devContainerFolder,
-		localWorkspaceFolder ?? "",
-		localConfigFile ?? "",
+		{ owner, workspace, agent },
+		{
+			name: devContainerName,
+			folder: devContainerFolder,
+			localWorkspaceFolder,
+			localConfigFile,
+		},
 	);
 }
 

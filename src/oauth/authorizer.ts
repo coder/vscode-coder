@@ -38,6 +38,18 @@ import type { SecretsManager } from "../storage/secretsManager";
 
 import type { OAuthCallback } from "./oauthCallback";
 
+/** The code the callback returned and the PKCE verifier to redeem it with. */
+interface AuthorizationGrant {
+	code: string;
+	verifier: string;
+}
+
+interface AuthorizationRequest {
+	clientId: string;
+	state: string;
+	challenge: string;
+}
+
 interface OAuthLoginResult {
 	tokenResponse: OAuth2TokenResponse;
 	user: User;
@@ -104,7 +116,7 @@ export class OAuthAuthorizer implements vscode.Disposable {
 		);
 
 		reportProgress("waiting for authorization...", 30);
-		const { code, verifier } = await this.startAuthorization(
+		const grant = await this.startAuthorization(
 			deployment.url,
 			metadata,
 			registration,
@@ -113,8 +125,7 @@ export class OAuthAuthorizer implements vscode.Disposable {
 
 		reportProgress("exchanging token...", 30);
 		const tokenResponse = await this.exchangeToken(
-			code,
-			verifier,
+			grant,
 			axiosInstance,
 			metadata,
 			registration,
@@ -204,9 +215,7 @@ export class OAuthAuthorizer implements vscode.Disposable {
 	private buildAuthorizationUrl(
 		connectionUrl: string,
 		metadata: OAuth2AuthorizationServerMetadata,
-		clientId: string,
-		state: string,
-		challenge: string,
+		{ clientId, state, challenge }: AuthorizationRequest,
 	): string {
 		if (metadata.scopes_supported) {
 			const requestedScopes = DEFAULT_OAUTH_SCOPES.split(" ");
@@ -264,19 +273,17 @@ export class OAuthAuthorizer implements vscode.Disposable {
 		metadata: OAuth2AuthorizationServerMetadata,
 		registration: OAuth2ClientRegistrationResponse,
 		cancellationToken: vscode.CancellationToken,
-	): Promise<{ code: string; verifier: string }> {
+	): Promise<AuthorizationGrant> {
 		const state = generateState();
 		const { verifier, challenge } = generatePKCE();
 
-		const authUrl = this.buildAuthorizationUrl(
-			connectionUrl,
-			metadata,
-			registration.client_id,
+		const authUrl = this.buildAuthorizationUrl(connectionUrl, metadata, {
+			clientId: registration.client_id,
 			state,
 			challenge,
-		);
+		});
 
-		const callbackPromise = new Promise<{ code: string; verifier: string }>(
+		const callbackPromise = new Promise<AuthorizationGrant>(
 			(resolve, reject) => {
 				// Reject any existing pending auth before starting a new one
 				if (this.pendingAuthReject) {
@@ -352,8 +359,7 @@ export class OAuthAuthorizer implements vscode.Disposable {
 	 * Exchange authorization code for access token.
 	 */
 	private async exchangeToken(
-		code: string,
-		verifier: string,
+		{ code, verifier }: AuthorizationGrant,
 		axiosInstance: AxiosInstance,
 		metadata: OAuth2AuthorizationServerMetadata,
 		registration: OAuth2ClientRegistrationResponse,

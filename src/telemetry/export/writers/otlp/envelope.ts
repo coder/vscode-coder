@@ -11,15 +11,19 @@ export interface EnvelopeFile {
 	close(): Promise<void>;
 }
 
+export interface EnvelopeFraming {
+	readonly filePrefix: string;
+	readonly blockSuffix: string;
+	readonly fileSuffix: string;
+}
+
 /**
  * Streams `<filePrefix>block,block,...<fileSuffix>` JSON into `filePath`,
  * where each block is `<prefix>v1,v2,...<blockSuffix>`.
  */
 export async function openEnvelopeFile(
 	filePath: string,
-	filePrefix: string,
-	blockSuffix: string,
-	fileSuffix: string,
+	{ filePrefix, blockSuffix, fileSuffix }: EnvelopeFraming,
 ): Promise<EnvelopeFile> {
 	const stream = createWriteStream(filePath, { encoding: "utf8" });
 	// Open failures (ENOENT/EACCES) surface as 'error' events, not write

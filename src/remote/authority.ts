@@ -162,20 +162,25 @@ export function parseRemoteAuthority(authority: string): AuthorityParts | null {
 	};
 }
 
+/** A workspace, and optionally one of its agents, by name. */
+export interface WorkspaceRef {
+	readonly owner: string;
+	readonly workspace: string;
+	readonly agent?: string;
+}
+
 export function toRemoteAuthority(
 	baseUrl: string,
-	workspaceOwner: string,
-	workspaceName: string,
-	workspaceAgent: string | undefined,
+	{ owner, workspace, agent }: WorkspaceRef,
 ): string {
 	// Filename safety does not imply shell or SSH Host-pattern safety.
 	const safeHostname = validateShellSafeHostname(toSafeHost(baseUrl));
-	validateIdentifier(workspaceOwner, "workspace owner");
-	validateIdentifier(workspaceName, "workspace name");
-	let remoteAuthority = `ssh-remote+${currentAuthorityPrefix()}.${safeHostname}--${workspaceOwner}--${workspaceName}`;
-	if (workspaceAgent) {
-		validateAgentName(workspaceAgent);
-		remoteAuthority += `.${workspaceAgent}`;
+	validateIdentifier(owner, "workspace owner");
+	validateIdentifier(workspace, "workspace name");
+	let remoteAuthority = `ssh-remote+${currentAuthorityPrefix()}.${safeHostname}--${owner}--${workspace}`;
+	if (agent) {
+		validateAgentName(agent);
+		remoteAuthority += `.${agent}`;
 	}
 	return remoteAuthority;
 }

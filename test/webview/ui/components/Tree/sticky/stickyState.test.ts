@@ -47,11 +47,21 @@ describe("computeStickyState", () => {
 	] as const)(
 		"pins the expected chain %s",
 		(_case, scrollTop, height, cap, ids) => {
-			expect(computeStickyState(ROWS, scrollTop, height, cap).ids).toEqual(ids);
+			expect(
+				computeStickyState(
+					ROWS,
+					{ scrolledPx: scrollTop, viewportPx: height },
+					cap,
+				).ids,
+			).toEqual(ids);
 		},
 	);
 	it("pushes the widget out as the last pinned subtree ends", () => {
-		const state = computeStickyState(ROWS, px(12), VIEWPORT, 7);
+		const state = computeStickyState(
+			ROWS,
+			{ scrolledPx: px(12), viewportPx: VIEWPORT },
+			7,
+		);
 		expect(state.ids).toEqual(["a", "b", "c"]);
 		expect(state.pushOffset).toBe(px(14) - (px(12) + px(3)));
 	});

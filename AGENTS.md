@@ -100,6 +100,10 @@ deployment. Treat them as untrusted:
   comment where a better name would do, or describe how code changed, and avoid words like "new", "improved" or
   "legacy". Re-read every comment your diff adds before committing.
 - JSDoc exported functions and types whose contract isn't obvious.
+- Group parameters into an options object when they belong together, such
+  as the fields that describe one target or optional settings that change
+  what the function does. Don't bundle unrelated parameters just to shorten
+  a signature.
 - No em dashes, en dashes or spaced double hyphens as punctuation in code,
   comments, strings or docs.
 - Keep each change to one purpose. Don't touch unrelated code, reword

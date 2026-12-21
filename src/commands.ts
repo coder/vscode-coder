@@ -1096,12 +1096,12 @@ export class Commands {
 		const { entries } = await recentlyOpened(this.logger);
 		return reusableAuthority(
 			entries,
-			toRemoteAuthority(
-				baseUrl,
-				workspace.owner_name,
-				workspace.name,
-				agentName ?? extractAgents(workspace.latest_build.resources)[0]?.name,
-			),
+			toRemoteAuthority(baseUrl, {
+				owner: workspace.owner_name,
+				workspace: workspace.name,
+				agent:
+					agentName ?? extractAgents(workspace.latest_build.resources)[0]?.name,
+			}),
 		);
 	}
 

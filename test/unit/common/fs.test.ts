@@ -84,7 +84,7 @@ describe("renameWithRetry", () => {
 					.mockRejectedValueOnce(makeErrno(code))
 					.mockResolvedValueOnce(undefined);
 
-				await renameWithRetry(renameFn, "/a", "/b", 60_000, 10);
+				await renameWithRetry(renameFn, "/a", "/b", { delayCapMs: 10 });
 				expect(renameFn).toHaveBeenCalledTimes(2);
 			},
 		);
@@ -95,7 +95,7 @@ describe("renameWithRetry", () => {
 			const epermError = makeErrno("EPERM");
 			renameFn.mockImplementation(() => Promise.reject(epermError));
 
-			const promise = renameWithRetry(renameFn, "/a", "/b", 5);
+			const promise = renameWithRetry(renameFn, "/a", "/b", { timeoutMs: 5 });
 			const assertion = expect(promise).rejects.toThrow(epermError);
 			await vi.advanceTimersByTimeAsync(100);
 			await assertion;

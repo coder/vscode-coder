@@ -45,11 +45,8 @@ async function openDevContainer(
 		services,
 	});
 	await editor.openDevContainer(
-		"foo",
-		"bar",
-		"devcontainer",
-		CONTAINER,
-		FOLDER,
+		{ owner: "foo", workspace: "bar", agent: "devcontainer" },
+		{ name: CONTAINER, folder: FOLDER },
 	);
 	return openedAuthority();
 }

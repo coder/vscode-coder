@@ -219,12 +219,11 @@ async function writeManifest(
 async function openChannels(dir: string): Promise<Record<Signal, Channel>> {
 	const open = async (signal: Signal): Promise<Channel> => {
 		const envelope = ENVELOPES[signal];
-		const file = await openEnvelopeFile(
-			path.join(dir, envelope.file),
-			envelopeFilePrefix(envelope),
-			RESOURCE_BLOCK_SUFFIX,
-			ENVELOPE_FILE_SUFFIX,
-		);
+		const file = await openEnvelopeFile(path.join(dir, envelope.file), {
+			filePrefix: envelopeFilePrefix(envelope),
+			blockSuffix: RESOURCE_BLOCK_SUFFIX,
+			fileSuffix: ENVELOPE_FILE_SUFFIX,
+		});
 		return { envelope, file, count: 0, records: 0, blockKey: undefined };
 	};
 	// Promise.allSettled so one failure doesn't orphan its siblings' fds.

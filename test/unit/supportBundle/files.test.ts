@@ -56,7 +56,7 @@ describe("support bundle file helpers", () => {
 		await fs.mkdir(path.join(tmpDir, "subdir"));
 		await setAge(path.join(tmpDir, "old.log"), 5);
 
-		const files = await collectDirFiles(tmpDir, logger, isLogFile);
+		const files = await collectDirFiles(tmpDir, logger, { filter: isLogFile });
 
 		expect(files).toEqual(new Map([["recent.log", Buffer.from("recent")]]));
 	});
@@ -110,7 +110,9 @@ describe("support bundle file helpers", () => {
 			await fs.symlink(outsideTarget, path.join(logsDir, "evil.log"));
 			await fs.writeFile(path.join(logsDir, "good.log"), "good");
 
-			const files = await collectDirFiles(logsDir, logger, isLogFile);
+			const files = await collectDirFiles(logsDir, logger, {
+				filter: isLogFile,
+			});
 
 			expect(files).toEqual(new Map([["good.log", Buffer.from("good")]]));
 		},

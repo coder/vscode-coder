@@ -41,8 +41,11 @@ function useStickyState(
 		if (!widget || !tree) return NO_STICKY;
 		const next = computeStickyState(
 			rows,
-			widget.getBoundingClientRect().top - tree.getBoundingClientRect().top,
-			scrollableAncestor(tree)?.clientHeight ?? 0,
+			{
+				scrolledPx:
+					widget.getBoundingClientRect().top - tree.getBoundingClientRect().top,
+				viewportPx: scrollableAncestor(tree)?.clientHeight ?? 0,
+			},
 			maxCount,
 		);
 		const current = snapshotRef.current;

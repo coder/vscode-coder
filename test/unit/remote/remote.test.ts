@@ -497,12 +497,11 @@ describe("workspaceLabelSuffix", () => {
 	])("labels $label host in $editor", ({ editor, host, agent, expected }) => {
 		useEditor(editor);
 		expect(
-			workspaceLabelSuffix(
-				`ssh-remote+${host}.dev.coder.com--foo--bar.main`,
-				"foo",
-				"bar",
+			workspaceLabelSuffix(`ssh-remote+${host}.dev.coder.com--foo--bar.main`, {
+				owner: "foo",
+				workspace: "bar",
 				agent,
-			),
+			}),
 		).toBe(expected);
 	});
 });
