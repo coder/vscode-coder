@@ -7,6 +7,7 @@ import {
 	mockRecentlyOpened,
 	openedAuthority,
 	useEditor,
+	useRemoteSshExtension,
 } from "../../mocks/testHelpers";
 
 const FOLDER = "/workspaces/project";
@@ -57,6 +58,7 @@ describe("openDevContainer", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		useEditor("cursor");
+		useRemoteSshExtension();
 	});
 
 	// How the two hosts are chosen between is covered in openWorkspace; these

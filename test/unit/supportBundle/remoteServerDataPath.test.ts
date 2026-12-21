@@ -7,7 +7,11 @@ import {
 	toRemoteLogGlobs,
 } from "@/supportBundle/remoteServerDataPath";
 
-import { config, createMockLogger } from "../../mocks/testHelpers";
+import {
+	config,
+	createMockLogger,
+	useRemoteSshExtension,
+} from "../../mocks/testHelpers";
 
 vi.mock("node:fs/promises", async () => (await import("memfs")).fs.promises);
 
@@ -38,15 +42,6 @@ function writeProduct(serverDataFolderName: unknown): void {
 	vol.fromJSON({
 		[productPath]: JSON.stringify({ serverDataFolderName }),
 	});
-}
-
-function useRemoteSshExtension(id: string): void {
-	vi.mocked(vscode.extensions.getExtension).mockImplementation(
-		(extensionId) =>
-			(extensionId === id ? { id: extensionId } : undefined) as
-				| vscode.Extension<unknown>
-				| undefined,
-	);
 }
 
 function setRemoteSshConfiguration(options: {

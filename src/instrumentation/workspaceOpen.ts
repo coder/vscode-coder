@@ -11,12 +11,15 @@ import type { CallerProperties } from "../telemetry/event";
 import type { TelemetryReporter } from "../telemetry/reporter";
 import type { Span } from "../telemetry/span";
 
+import type { ConnectionPhase, ConnectionTrace } from "./remoteSetup";
+
 export type WorkspaceOpenSource =
 	| "command"
 	| "sidebar_agent"
 	| "sidebar_workspace"
 	| "sidebar_fallback"
-	| "uri";
+	| "uri"
+	| "agents_window";
 
 export type WorkspacePickerSource = "workspace_open" | "diagnostic";
 export type WorkspacePickerErrorCategory = "fetch_error";
@@ -32,7 +35,10 @@ export type DevContainerMode = "dev_container" | "attached_container";
 export type WorkspaceOpenAbortStage =
 	| "workspace_picker"
 	| "agent_picker"
-	| "recent_folder_picker";
+	| "recent_folder_picker"
+	| "start_prompt"
+	| "no_folder"
+	| "session_changed";
 
 export interface WorkspaceOpenSelection {
 	readonly workspace: Workspace;
@@ -43,7 +49,7 @@ export interface WorkspacePickerTrace {
 	finish(result: WorkspacePickerResult, resultCount: number): void;
 }
 
-export interface WorkspaceOpenTrace {
+export interface WorkspaceOpenTrace extends ConnectionTrace {
 	select(selection: WorkspaceOpenSelection): void;
 	abort(
 		stage: WorkspaceOpenAbortStage,
@@ -178,6 +184,10 @@ class SpanWorkspaceOpenTrace implements WorkspaceOpenTrace {
 
 	public handoff(kind: "folder" | "empty_window"): void {
 		this.span.setProperty("handoff", kind);
+	}
+
+	public phase<T>(name: ConnectionPhase, fn: () => Promise<T>): Promise<T> {
+		return this.span.phase(name, fn);
 	}
 }
 

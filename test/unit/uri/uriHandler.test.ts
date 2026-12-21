@@ -45,7 +45,7 @@ const TRUST_PROMPT = "Open workspace from an unknown Coder deployment?";
 function expectTrustPrompt(detail: unknown) {
 	expect(vscode.window.showWarningMessage).toHaveBeenCalledWith(
 		TRUST_PROMPT,
-		{ useCustom: true, modal: true, detail },
+		{ useCustom: false, modal: true, detail },
 		"Trust and Continue",
 	);
 }
@@ -714,7 +714,7 @@ describe("uriHandler", () => {
 				expect(message).not.toContain(linkUrl);
 				expect(t.showErrorMessage).toHaveBeenCalledExactlyOnceWith(
 					"Failed to handle URI",
-					{ modal: true, useCustom: true, detail: message },
+					{ modal: true, useCustom: false, detail: message },
 					OPEN_CODER_OUTPUT_ACTION,
 				);
 				expect(t.logger.show).toHaveBeenCalledTimes(showsOutput ? 1 : 0);

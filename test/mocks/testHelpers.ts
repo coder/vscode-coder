@@ -58,6 +58,16 @@ export function useEditor(uriScheme: string): void {
 	});
 }
 
+/** Makes `id` the only installed extension, as a Remote SSH extension. */
+export function useRemoteSshExtension(id = "anysphere.remote-ssh"): void {
+	vi.mocked(vscode.extensions.getExtension).mockImplementation(
+		(extensionId) =>
+			(extensionId === id ? { id: extensionId } : undefined) as
+				| vscode.Extension<unknown>
+				| undefined,
+	);
+}
+
 export function makeNetworkInfo(
 	overrides: Partial<NetworkInfo> = {},
 ): NetworkInfo {

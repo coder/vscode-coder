@@ -531,18 +531,22 @@ aborted.
 
 Opening a workspace from any entry point.
 
-| Attribute                             | Values                                                                     |
-| ------------------------------------- | -------------------------------------------------------------------------- |
-| `source`                              | `command`, `sidebar_agent`, `sidebar_workspace`, `sidebar_fallback`, `uri` |
-| `workspace_status`                    | WorkspaceStatus (once a workspace is selected)                             |
-| `workspace_outdated`                  | `true`, `false` (once a workspace is selected)                             |
-| `agent_status`                        | WorkspaceAgentStatus (only when an agent was selected)                     |
-| `agent_lifecycle_state`               | WorkspaceAgentLifecycle (only when an agent was selected)                  |
-| `handoff`                             | `folder`, `empty_window` (how the remote window opened)                    |
-| `abort_stage`                         | `workspace_picker`, `agent_picker`, `recent_folder_picker`                 |
-| `error.type`                          | `fetch_error`, `error`                                                     |
-| `agent.count` (measurement)           | agents in the workspace                                                    |
-| `agent.connected_count` (measurement) | connected agents                                                           |
+| Attribute                             | Values                                                                                                                                           |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `source`                              | `command`, `sidebar_agent`, `sidebar_workspace`, `sidebar_fallback`, `uri`, `agents_window`                                                      |
+| `workspace_status`                    | WorkspaceStatus (once a workspace is selected)                                                                                                   |
+| `workspace_outdated`                  | `true`, `false` (once a workspace is selected)                                                                                                   |
+| `agent_status`                        | WorkspaceAgentStatus (only when an agent was selected)                                                                                           |
+| `agent_lifecycle_state`               | WorkspaceAgentLifecycle (only when an agent was selected)                                                                                        |
+| `handoff`                             | `folder`, `empty_window` (how the remote window opened)                                                                                          |
+| `abort_stage`                         | `workspace_picker`, `agent_picker`, `recent_folder_picker`, `start_prompt`, `no_folder`, `session_changed` (the last three from `agents_window`) |
+| `error.type`                          | `fetch_error`, `error`                                                                                                                           |
+| `agent.count` (measurement)           | agents in the workspace                                                                                                                          |
+| `agent.connected_count` (measurement) | connected agents                                                                                                                                 |
+
+The `agents_window` source starts the workspace and writes its SSH config
+before handing off, recording the `cli_resolve` and `compatibility_check`
+phases (`workspace.open.<name>`).
 
 #### `workspace.picker.prompted`
 

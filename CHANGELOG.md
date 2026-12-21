@@ -5,6 +5,21 @@
      from published versions since it shows up in the VS Code extension changelog
      tab and is confusing to users. Add it back between releases if needed. -->
 
+## Unreleased
+
+### Added
+
+- The extension is now enabled by default in the VS Code Agents window.
+- `Coder: Open Workspace in Agents Window` opens a workspace in the VS Code
+  Agents window, starting it first if needed. It uses the template directory
+  or a recently opened folder. If neither exists, open a folder on the
+  workspace in the editor first.
+
+### Changed
+
+- The extension reports a missing Remote SSH extension only when you try to
+  open a workspace or dev container in the editor.
+
 ## [v1.18.6](https://github.com/coder/vscode-coder/releases/tag/v1.18.6) 2026-12-11
 
 ### Added

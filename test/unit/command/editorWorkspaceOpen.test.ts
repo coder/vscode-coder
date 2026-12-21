@@ -10,9 +10,11 @@ import {
 import { createTestEditor } from "../../mocks/commands";
 import {
 	MockConfigurationProvider,
+	MockContextManager,
 	mockRecentlyOpened,
 	openedAuthority,
 	useEditor,
+	useRemoteSshExtension,
 } from "../../mocks/testHelpers";
 
 import type { WorkspaceAgent } from "coder/site/src/api/typesGenerated";
@@ -97,7 +99,23 @@ describe("openWorkspace", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		useEditor("cursor");
+		useRemoteSshExtension();
 	});
+
+	it.each([true, false])(
+		"requires Remote SSH, suggesting the Agents window when supported (%s)",
+		async (supported) => {
+			vi.mocked(vscode.extensions.getExtension).mockReturnValue(undefined);
+			const context = new MockContextManager();
+			context.set("coder.agentsWindowSupported", supported);
+			const error = await openFromSidebar([], {
+				services: { getContextManager: context },
+			}).catch((e: unknown) => e);
+			expect(String(error)).toContain("Remote SSH");
+			expect(String(error).includes("Agents Window")).toBe(supported);
+			expect(openedAuthority()).toBeUndefined();
+		},
+	);
 
 	interface RecentCase {
 		label: string;
@@ -160,6 +178,7 @@ describe("opening a workspace that is open in another window", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		useEditor("cursor");
+		useRemoteSshExtension();
 	});
 
 	async function openFromWindow({
