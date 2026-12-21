@@ -1,5 +1,6 @@
 import { vol } from "memfs";
 import { spawnSync } from "node:child_process";
+import * as path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
 
@@ -11,6 +12,7 @@ import {
 } from "@/remote/connectionSetup";
 import {
 	getGitForWindowsSshConfigPath,
+	getSshHomeDir,
 	validateDeploymentSshOptions,
 } from "@/remote/sshConfig";
 import {
@@ -283,6 +285,70 @@ describe("session app", () => {
 		const config = await writeConfig({ ForwardAgent: "yes" }, context);
 		expect(config.forwardagent).toBe("no");
 		expect(context.userInteraction.getMessageCalls()).toHaveLength(0);
+	});
+
+	describe("shared editor and Agents SSH config", () => {
+		const editorConfig = "/mock/editor/config";
+		const defaultConfig = path.join(getSshHomeDir(), ".ssh", "config");
+		const cliBlock = (option: string) =>
+			`# ---START-CODER---\n# :ssh-option=${option}\n# ---END-CODER---\n`;
+
+		function setupConfigs(defaultOption: string) {
+			const context = createConnectionSetup();
+			context.config.set("remote.SSH.configFile", editorConfig);
+			vol.fromJSON({
+				[editorConfig]: cliBlock("ForwardAgent=no"),
+				[defaultConfig]: defaultOption ? cliBlock(defaultOption) : "",
+			});
+			return context;
+		}
+
+		const generatedConfig = () =>
+			vol.readFileSync(
+				new PathResolver("/mock/global", "/mock/log").getSshConfigPath(
+					SAFE_HOSTNAME,
+					"vscode",
+				),
+				"utf8",
+			);
+
+		it("refuses an Agents write that would change the editor's options", async () => {
+			const context = setupConfigs("ForwardAgent=yes");
+			await writeConfig(undefined, context, editorConfig);
+			const original = generatedConfig();
+
+			await expect(writeConfig(undefined, context)).rejects.toThrow(
+				`conflicting "coder config-ssh" options. Match the options, override them in "coder.sshConfig", or remove the Coder Include from "${editorConfig}"`,
+			);
+			expect(generatedConfig()).toBe(original);
+		});
+
+		it("never refuses an editor write", async () => {
+			const context = setupConfigs("ForwardAgent=yes");
+			await writeConfig(undefined, context);
+
+			await writeConfig(undefined, context, editorConfig);
+			expect(generatedConfig()).toContain("ForwardAgent no");
+		});
+
+		it.each([
+			{ option: "forwardagent=no", settings: [], expected: "no" },
+			{
+				option: "ForwardAgent=yes",
+				settings: ["ForwardAgent no"],
+				expected: "no",
+			},
+			{ option: "", settings: ["ForwardAgent="], expected: undefined },
+		])(
+			"shares compatible CLI option $option with settings $settings",
+			async ({ option, settings, expected }) => {
+				const context = setupConfigs(option);
+				context.config.set("coder.sshConfig", settings);
+				await writeConfig(undefined, context, editorConfig);
+				const config = await writeConfig(undefined, context);
+				expect(config.forwardagent).toBe(expected);
+			},
+		);
 	});
 
 	describe("Git for Windows ssh config", () => {

@@ -2,6 +2,7 @@ import { isAxiosError } from "axios";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import * as semver from "semver";
 import * as vscode from "vscode";
 
@@ -34,6 +35,7 @@ import { SESSION_TYPE_ENV } from "./environment";
 import {
 	getGitForWindowsSshConfigPath,
 	getSshHomeDir,
+	hasCoderSshInclude,
 	includeCoderSshConfig,
 	type SshValues,
 	mergeSshConfigValues,
@@ -43,6 +45,7 @@ import {
 	validateDeploymentSshOptions,
 	writeCoderSshConfig,
 } from "./sshConfig";
+import { getRemoteSshConfigFile } from "./sshExtension";
 import {
 	computeSshProperties,
 	resolveSshProperties,
@@ -320,6 +323,12 @@ export class ConnectionSetup {
 			.get<string[]>("sshConfig", []);
 		const userConfig = parseSshConfig(userConfigSsh);
 
+		await this.checkEditorSshOptions(
+			userConfigPath,
+			configSshOptions,
+			userConfig,
+		);
+
 		let deploymentSshConfig = {};
 		try {
 			throwIfAborted(signal);
@@ -450,6 +459,36 @@ export class ConnectionSetup {
 		}
 	}
 
+	/**
+	 * Both configs include the same generated host file, so writing it with
+	 * different CLI options would change the editor's next connection.
+	 */
+	private async checkEditorSshOptions(
+		userConfigPath: string,
+		cliOptions: Record<string, string>,
+		settings: Record<string, string>,
+	): Promise<void> {
+		// The editor path writes to this file itself, so only Agents checks it.
+		const editorConfigPath = getRemoteSshConfigFile();
+		if (!editorConfigPath || editorConfigPath === userConfigPath) {
+			return;
+		}
+		const editorConfig = await readSshConfig(editorConfigPath);
+		if (!hasCoderSshInclude(editorConfig)) {
+			return;
+		}
+		if (
+			!isDeepStrictEqual(
+				effectiveSshOptions(cliOptions, settings),
+				effectiveSshOptions(parseCoderSshOptions(editorConfig), settings),
+			)
+		) {
+			throw new Error(
+				`"${userConfigPath}" and the editor's "${editorConfigPath}" both include the Coder SSH host but have conflicting "coder config-ssh" options. Match the options, override them in "coder.sshConfig", or remove the Coder Include from "${editorConfigPath}" if you no longer use it.`,
+			);
+		}
+	}
+
 	/** ssh ran but missed the include, so the connection will fail. */
 	private warnCoderSshConfigNotRead(
 		sshPath: string | undefined,
@@ -543,4 +582,19 @@ export function buildSshProxyCommand(options: ProxyCommandOptions): string {
 	const userSshFlags = getSshFlags(configs);
 	const globalFlags = getGlobalShellFlags(configs, options.cliAuth);
 	return `${escapeProxyCommandPath(options.binaryPath)} ${globalFlags.join(" ")} ssh ${[...userSshFlags, ...internalFlags].join(" ")}`;
+}
+
+/**
+ * Merged options with lowercase keys. An empty value is a removal, which the
+ * merge keeps only for keys it did not see.
+ */
+function effectiveSshOptions(
+	cli: Record<string, string>,
+	settings: Record<string, string>,
+): Record<string, string> {
+	return Object.fromEntries(
+		Object.entries(mergeSshConfigValues(cli, settings))
+			.filter(([, value]) => value !== "")
+			.map(([key, value]) => [lowercase(key), value]),
+	);
 }
