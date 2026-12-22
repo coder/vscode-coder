@@ -14,11 +14,23 @@
   Agents window, starting it first if needed. It uses the template directory
   or a recently opened folder. If neither exists, open a folder on the
   workspace in the editor first.
+- The agent status bar item warns before a workspace runs out of memory. It
+  turns yellow at `coder.memoryMonitor.warningThreshold` (80% by default) of
+  the workspace memory limit or the machine's memory, whichever is fuller, or
+  when memory pressure slows the workspace. Click it to open `top`, or restart
+  the workspace from its tooltip.
+- **Coder: Show Top Processes** and **Coder: Restart Workspace** for the
+  connected workspace.
 
 ### Changed
 
 - The extension reports a missing Remote SSH extension only when you try to
   open a workspace or dev container in the editor.
+- A failed agent metadata load no longer turns the status bar item yellow;
+  that color now means memory needs attention.
+- Restarting the workspace this window is connected to, from the Workspaces
+  panel or the memory warning, reloads the window and reconnects once the
+  workspace is back, instead of leaving the window disconnected.
 
 ## [v1.18.6](https://github.com/coder/vscode-coder/releases/tag/v1.18.6) 2026-12-11
 

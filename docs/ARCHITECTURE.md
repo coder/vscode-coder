@@ -194,6 +194,22 @@ The extension provides several sidebar panels:
 There are also notifications for outdated workspace templates and for workspaces
 that are close to shutting down.
 
+## Workspace memory
+
+In a remote window, `MemoryMonitor` ([`src/memory/`](../src/memory/)) polls a
+`MemoryUsageSource` every 10 seconds and feeds the agent status bar item. Only
+the source knows where samples come from:
+
+- `createRemoteFileUsage` ([`src/memory/remoteFiles.ts`](../src/memory/remoteFiles.ts))
+  ports [coder/clistat](https://github.com/coder/clistat)'s memory reading
+  (`coder stat mem`) to cgroup and `/proc` files read over `vscode-remote://`,
+  since the extension runs on the client. The file header names the clistat
+  commit it follows and where the two differ. A sample has the host's memory
+  and, when a cgroup limit applies, that of the level with the highest share
+  used. Used memory is what the kernel cannot reclaim.
+- A server endpoint (coder/coder#32542) would be another source, chosen in
+  `src/remote/remote.ts`. Nothing else changes.
+
 ## Logging
 
 The extension logs to the "Coder" output channel, a `LogOutputChannel` that gates
