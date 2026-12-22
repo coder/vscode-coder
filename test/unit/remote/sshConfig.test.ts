@@ -439,7 +439,7 @@ describe("Windows ssh home and include paths", () => {
 		dir: string;
 		included: string[];
 	}
-	const bothSpellings = [`/C:/${appData}`, `//\\?/C:/${appData}`];
+	const bothSpellings = [`C:/${appData}`, `//\\?/C:/${appData}`];
 	it.each<WindowsIncludeCase>([
 		{
 			name: "uses ~ when no home is set",
@@ -469,13 +469,13 @@ describe("Windows ssh home and include paths", () => {
 			name: "spells a drive path outside the profile for both builds",
 			env: {},
 			dir: "D:\\coder\\ssh",
-			included: ["/D:/coder/ssh", "//\\?/D:/coder/ssh"],
+			included: ["D:/coder/ssh", "//\\?/D:/coder/ssh"],
 		},
 		{
 			name: "escapes both spellings",
 			env: {},
 			dir: "D:\\J%d [x]\\ssh",
-			included: ["/D:/J?d [[]x]/ssh", "//\\?/D:/J?d [[]x]/ssh"],
+			included: ["D:/J?d [[]x]/ssh", "//\\?/D:/J?d [[]x]/ssh"],
 		},
 		{
 			name: "writes a UNC path once",
