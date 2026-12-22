@@ -27,6 +27,9 @@
   Your local proxy settings are still used to connect, but terminals in the
   workspace no longer pick them up. If a workspace needs a proxy, set it in the
   workspace or its template. Reopen any terminals that were already open.
+- On Windows, when the SSH config can't use `~`, every SSH build now resolves
+  the Coder include to the same folder. Existing configs are updated the next
+  time you connect.
 
 ## [v1.18.6](https://github.com/coder/vscode-coder/releases/tag/v1.18.6) 2026-12-11
 

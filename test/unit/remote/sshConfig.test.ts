@@ -439,7 +439,7 @@ describe("Windows ssh home and include paths", () => {
 		dir: string;
 		included: string[];
 	}
-	const bothSpellings = [`/C:/${appData}`, `/c/${appData}`];
+	const bothSpellings = [`/C:/${appData}`, `//\\?/C:/${appData}`];
 	it.each<WindowsIncludeCase>([
 		{
 			name: "uses ~ when no home is set",
@@ -469,13 +469,13 @@ describe("Windows ssh home and include paths", () => {
 			name: "spells a drive path outside the profile for both builds",
 			env: {},
 			dir: "D:\\coder\\ssh",
-			included: ["/D:/coder/ssh", "/d/coder/ssh"],
+			included: ["/D:/coder/ssh", "//\\?/D:/coder/ssh"],
 		},
 		{
 			name: "escapes both spellings",
 			env: {},
 			dir: "D:\\J%d [x]\\ssh",
-			included: ["/D:/J?d [[]x]/ssh", "/d/J?d [[]x]/ssh"],
+			included: ["/D:/J?d [[]x]/ssh", "//\\?/D:/J?d [[]x]/ssh"],
 		},
 		{
 			name: "writes a UNC path once",
@@ -487,6 +487,15 @@ describe("Windows ssh home and include paths", () => {
 		stubHomeEnv(env);
 		await includeDeployment("", dir);
 		expect(await readConfig()).toBe(renderIncludeBlock(...included));
+	});
+
+	it("replaces the /c/ spelling written by earlier versions", async () => {
+		stubHomeEnv({ HOME: profile });
+		const earlier = renderIncludeBlock(`/C:/${appData}`, `/c/${appData}`);
+		await includeDeployment(`${earlier}\n\nHost personal`, appDataDir);
+		expect(await readConfig()).toBe(
+			`${renderIncludeBlock(...bothSpellings)}\n\nHost personal`,
+		);
 	});
 });
 

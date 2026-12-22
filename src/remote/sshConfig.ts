@@ -62,7 +62,7 @@ const UNSAFE_CHARS_REGEX = /[\r\n\0]/;
 const DRIVE_OR_UNC_PATH_REGEX = /^([a-z]:[\\/]|[\\/]{2}[^\\/])/i;
 
 /** The drive of a forward-slashed Windows path, such as `C:/`. */
-const FORWARD_SLASH_DRIVE_REGEX = /^([a-z]):\//i;
+const FORWARD_SLASH_DRIVE_REGEX = /^[a-z]:\//i;
 
 /** The drive of an MSYS path, such as `/h` or `/h/dir`. */
 const MSYS_DRIVE_REGEX = /^\/([a-z])(?=\/|$)/i;
@@ -162,14 +162,6 @@ function homeRelativePath(dir: string): string | undefined {
 	return relative && !relative.startsWith("..") && !pathApi.isAbsolute(relative)
 		? relative
 		: undefined;
-}
-
-/** `C:/Users/...` as MSYS builds such as Git for Windows spell it: `/c/Users/...`. */
-function toMsysPath(dir: string): string {
-	return dir.replace(
-		FORWARD_SLASH_DRIVE_REGEX,
-		(_, drive: string) => `/${drive.toLowerCase()}/`,
-	);
 }
 
 /** Header of the generated per-deployment file. */
@@ -570,7 +562,7 @@ export function hasCoderSshInclude(raw: string): boolean {
 function renderIncludeBlock(dir: string): string {
 	// One path per line: open source Remote - SSH extensions read one per Include.
 	const includes = includeArguments(dir).map(
-		(argument) => `Include "${escapeIncludePath(argument)}/*${SSH_CONFIG_EXT}"`,
+		(argument) => `Include "${argument}/*${SSH_CONFIG_EXT}"`,
 	);
 	return [
 		INCLUDE_MARKERS.start,
@@ -582,27 +574,24 @@ function renderIncludeBlock(dir: string): string {
 }
 
 /**
- * How the Include line spells `dir`:
+ * How the Include line spells `dir`, escaped:
  * - `~/...` under the home directory, when every build's `~` is that home.
  * - Else absolute. A Windows drive path gets `/C:/...` (Windows OpenSSH;
- *   before 8.0 its only absolute form) and `/c/...` (Git for Windows), and
- *   each build skips the other. A UNC path gets `//server/...` (untested).
+ *   before 8.0 its only absolute form) and `//\?/C:/...` (Git for Windows,
+ *   whose glob needs the `?` escaped). A UNC path gets `//server/...`
+ *   (untested).
  *
- * Windows OpenSSH reads `/c/...` as `\c\...` on the current drive, which any
- * local user can create, so the default setup keeps `~/...`.
+ * Never `/c/...`: Windows OpenSSH reads it as `\c\...` on the current drive.
  */
 function includeArguments(dir: string): string[] {
 	const relative = sshTildeIsHomeDir() ? homeRelativePath(dir) : undefined;
 	if (relative) {
-		return [`~/${relative}`];
+		return [`~/${escapeIncludePath(relative)}`];
 	}
-	if (process.platform !== "win32") {
-		return [dir];
-	}
-	const forward = dir.replaceAll("\\", "/");
-	return FORWARD_SLASH_DRIVE_REGEX.test(forward)
-		? [`/${forward}`, toMsysPath(forward)]
-		: [forward];
+	const escaped = escapeIncludePath(dir);
+	return process.platform === "win32" && FORWARD_SLASH_DRIVE_REGEX.test(escaped)
+		? [`/${escaped}`, `//\\?/${escaped}`]
+		: [escaped];
 }
 
 function escapeIncludePath(argument: string): string {
