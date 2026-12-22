@@ -275,8 +275,9 @@ describe("includeCoderSshConfig", () => {
 			existing: `${includeBlock}\n\nHost *`,
 			expected: `${includeBlock}\n\nHost *`,
 		},
+		// Also how upgrades replace the include lines of earlier versions.
 		{
-			name: "moves a stale block to first",
+			name: "replaces a stale block and moves it to first",
 			existing: `Host *\n\n${includeBlock.replace("coder/*.conf", "old/*.conf")}`,
 			expected: `${includeBlock}\n\nHost *`,
 		},
@@ -439,6 +440,7 @@ describe("Windows ssh home and include paths", () => {
 		dir: string;
 		included: string[];
 	}
+	// Exact on purpose: Windows OpenSSH reads `/c/...` as `\c\...`, not `C:\...`.
 	const bothSpellings = [`C:/${appData}`, `//\\?/C:/${appData}`];
 	it.each<WindowsIncludeCase>([
 		{
@@ -477,6 +479,7 @@ describe("Windows ssh home and include paths", () => {
 			dir: "D:\\J%d [x]\\ssh",
 			included: ["D:/J?d [[]x]/ssh", "//\\?/D:/J?d [[]x]/ssh"],
 		},
+		// Every ssh build reads this form, so it needs no second spelling.
 		{
 			name: "writes a UNC path once",
 			env: {},

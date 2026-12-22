@@ -578,7 +578,7 @@ function renderIncludeBlock(dir: string): string {
  * - `~/...` under the home directory, when every build's `~` is that home.
  * - Else absolute. A Windows drive path gets `C:/...` (Windows OpenSSH 8.0+)
  *   and `//\?/C:/...` (older ones and Git for Windows), and each build skips
- *   the other. A UNC path gets `//server/...` (untested).
+ *   the other. A UNC path gets `//server/...`, which every build reads.
  *
  * Never `/c/...`: Windows OpenSSH reads it as `\c\...` on the current drive.
  */
