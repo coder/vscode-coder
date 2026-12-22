@@ -577,9 +577,8 @@ function renderIncludeBlock(dir: string): string {
  * How the Include line spells `dir`, escaped:
  * - `~/...` under the home directory, when every build's `~` is that home.
  * - Else absolute. A Windows drive path gets `C:/...` (Windows OpenSSH 8.0+)
- *   and `//\?/C:/...` (older ones and Git for Windows, whose glob needs the
- *   `?` escaped); each build skips the other. A UNC path gets `//server/...`
- *   (untested).
+ *   and `//\?/C:/...` (older ones and Git for Windows), and each build skips
+ *   the other. A UNC path gets `//server/...` (untested).
  *
  * Never `/c/...`: Windows OpenSSH reads it as `\c\...` on the current drive.
  */
@@ -589,7 +588,7 @@ function includeArguments(dir: string): string[] {
 		return [`~/${escapeIncludePath(relative)}`];
 	}
 	const escaped = escapeIncludePath(dir);
-	return process.platform === "win32" && FORWARD_SLASH_DRIVE_REGEX.test(escaped)
+	return FORWARD_SLASH_DRIVE_REGEX.test(escaped)
 		? [escaped, `//\\?/${escaped}`]
 		: [escaped];
 }

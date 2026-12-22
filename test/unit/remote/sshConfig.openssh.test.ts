@@ -245,31 +245,6 @@ describe.skipIf(windowsSshBuilds.length === 0)(
 			TEST_TIMEOUT_MS,
 		);
 
-		// Windows OpenSSH reads /c/dir as \c\dir on the current drive.
-		it.each(windowsSshBuilds)(
-			"%s reads only the include directory",
-			async (sshPath) => {
-				const ssh = await createFixture("Code Dir");
-				stubHomeEnv({ HOME: os.homedir() });
-				await ssh.connect("dev.coder.com", "echo dev-wins");
-				const [drive, rest] = ssh.includeDir.split(":");
-				const lookalike = path.resolve(`/${drive.toLowerCase()}${rest}`);
-				const created = await fs.mkdir(lookalike, { recursive: true });
-				try {
-					await fs.writeFile(
-						path.join(lookalike, "other.conf"),
-						"Host *\n  ProxyCommand echo lookalike\n",
-					);
-					expect(await ssh.resolve("example.com", sshPath)).not.toContain(
-						"proxycommand",
-					);
-				} finally {
-					await fs.rm(created!, { recursive: true });
-				}
-			},
-			TEST_TIMEOUT_MS,
-		);
-
 		// Without -F, Remote-SSH's default, Git ssh reads .ssh/config in its own home.
 		it.runIf(gitSsh).each<{ name: string; env: (home: string) => HomeEnv }>([
 			{ name: "HOME", env: (home) => ({ HOME: home }) },

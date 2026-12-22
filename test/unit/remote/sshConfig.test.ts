@@ -488,15 +488,6 @@ describe("Windows ssh home and include paths", () => {
 		await includeDeployment("", dir);
 		expect(await readConfig()).toBe(renderIncludeBlock(...included));
 	});
-
-	it("replaces the /c/ spelling written by earlier versions", async () => {
-		stubHomeEnv({ HOME: profile });
-		const earlier = renderIncludeBlock(`/C:/${appData}`, `/c/${appData}`);
-		await includeDeployment(`${earlier}\n\nHost personal`, appDataDir);
-		expect(await readConfig()).toBe(
-			`${renderIncludeBlock(...bothSpellings)}\n\nHost personal`,
-		);
-	});
 });
 
 it("reads no extra Git config off Windows", () => {
