@@ -12,6 +12,7 @@ import {
 	WorkspaceUpdateCancelledError,
 } from "../../api/updateParameters";
 import {
+	postBuild,
 	restartWorkspace,
 	runBuild,
 	startWorkspaceViaApi,
@@ -32,6 +33,7 @@ import type { CoderApi } from "../../api/coderApi";
 import type { Commands } from "../../commands";
 import type { SessionState } from "../../deployment/sessionStore";
 import type { Logger } from "../../logging/logger";
+import type { MementoManager } from "../../storage/mementoManager";
 import type { TelemetryReporter } from "../../telemetry/reporter";
 
 const RESTART_WARNING =
@@ -47,6 +49,7 @@ export class WorkspaceActionRunner {
 		private readonly client: CoderApi,
 		private readonly session: SessionState,
 		private readonly connected: Pick<Commands, "workspace" | "updateWorkspace">,
+		private readonly mementoManager: Pick<MementoManager, "setStartupMode">,
 		private readonly telemetry: TelemetryReporter,
 		private readonly logger: Logger,
 	) {}
@@ -74,7 +77,9 @@ export class WorkspaceActionRunner {
 			}
 			const latest = await this.reread(listed, action, abort.signal);
 			if (latest) {
-				await this.perform(ctx, latest, action, telemetry);
+				await (action === "restart" && connected
+					? this.restartConnected(ctx, latest, telemetry)
+					: this.perform(ctx, latest, action, telemetry));
 			}
 		} catch (error) {
 			if (abort.signal.aborted) {
@@ -190,6 +195,37 @@ export class WorkspaceActionRunner {
 			delete: () => runBuild(ctx, workspace.id, { transition: "delete" }),
 		}[action];
 		await telemetry.traceAction(action, builds);
+	}
+
+	/**
+	 * Queues the stop, with the start behind it where the server supports
+	 * that, then reloads so the remote setup reconnects once it is running,
+	 * instead of this window losing its connection. An unpinned queued start
+	 * moves to the active version, so an outdated workspace starts after the
+	 * reload instead.
+	 */
+	private async restartConnected(
+		ctx: BuildContext,
+		workspace: Workspace,
+		telemetry: WorkspaceOperationTelemetry,
+	): Promise<void> {
+		// The trace ends before the reload, which would drop it.
+		const startupMode = await telemetry.traceAction("restart", async () => {
+			const { onSuccessBuild } = await this.serverFeatures(ctx.signal);
+			const queuesStart = onSuccessBuild && !workspace.outdated;
+			await postBuild(
+				ctx.client,
+				workspace.id,
+				{
+					transition: "stop",
+					...(queuesStart && { on_success: { transition: "start" } }),
+				},
+				ctx.signal,
+			);
+			return queuesStart ? "restart" : "start";
+		});
+		await this.mementoManager.setStartupMode(startupMode);
+		await vscode.commands.executeCommand("workbench.action.reloadWindow");
 	}
 
 	private async serverFeatures(

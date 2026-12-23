@@ -26,6 +26,7 @@ import {
 	type ActivationTracer,
 } from "./instrumentation/activation";
 import { WorkspaceOpenTelemetry } from "./instrumentation/workspaceOpen";
+import { showTopProcesses } from "./memory/topProcesses";
 import { OAuthSessionManager } from "./oauth/sessionManager";
 import { ConnectionSetup } from "./remote/connectionSetup";
 import { Remote } from "./remote/remote";
@@ -266,18 +267,20 @@ async function doActivate(
 		contextManager.set("coder.loaded", true);
 		void workspaceStore.markSessionRestored();
 	};
+	const workspaceActions = new WorkspaceActionRunner(
+		client,
+		deploymentManager.session,
+		commands,
+		mementoManager,
+		telemetryService,
+		output,
+	);
 	const workspacesPanelProvider = new WorkspacesPanelProvider(
 		ctx.extensionUri,
 		workspaceStore,
 		commands,
 		editor,
-		new WorkspaceActionRunner(
-			client,
-			deploymentManager.session,
-			commands,
-			telemetryService,
-			output,
-		),
+		workspaceActions,
 		output,
 	);
 
@@ -387,6 +390,12 @@ async function doActivate(
 		"coder.workspace.update",
 		commands.updateWorkspace.bind(commands),
 	);
+	commandManager.register("coder.workspace.showTopProcesses", showTopProcesses);
+	commandManager.register("coder.workspace.restart", async () => {
+		if (commands.workspace) {
+			await workspaceActions.run(commands.workspace, "restart");
+		}
+	});
 	commandManager.register(
 		"coder.createWorkspace",
 		commands.createWorkspace.bind(commands),
