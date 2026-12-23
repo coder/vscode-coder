@@ -14,11 +14,20 @@
   Agents window, starting it first if needed. It uses the template directory
   or a recently opened folder. If neither exists, open a folder on the
   workspace in the editor first.
+- Updating a workspace whose template uses dynamic parameters works like the
+  dashboard: the update goes ahead when the current values are still valid, and
+  a form asks only for missing or invalid ones.
+- The update prompts show the new template version's message.
 
 ### Changed
 
 - The extension reports a missing Remote SSH extension only when you try to
   open a workspace or dev container in the editor.
+
+### Fixed
+
+- A failed workspace update shows the server's error detail instead of the HTTP
+  status.
 
 ## [v1.18.6](https://github.com/coder/vscode-coder/releases/tag/v1.18.6) 2026-12-11
 

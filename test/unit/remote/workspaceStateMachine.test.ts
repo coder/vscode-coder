@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as vscode from "vscode";
 
+import { reviseRejectedParameters } from "@/api/dynamicParameters";
 import {
 	collectUpdateParameters,
 	WorkspaceUpdateCancelledError,
 } from "@/api/updateParameters";
 import {
+	getLatestVersionMessage,
 	startWorkspace,
 	updateWorkspace,
 	streamBuildLogs,
@@ -29,6 +31,7 @@ import {
 	TestSink,
 } from "../../mocks/telemetry";
 import {
+	createAxiosError,
 	createMockLogger,
 	MockConfigurationProvider,
 	MockProgress,
@@ -44,6 +47,7 @@ import type { CoderApi } from "@/api/coderApi";
 import type { AuthorityParts } from "@/remote/authority";
 import type { StartupMode } from "@/storage/mementoManager";
 import type { TelemetryService } from "@/telemetry/service";
+import type { WorkspaceUpdatePanelFactory } from "@/webviews/workspaceUpdate/workspaceUpdatePanelFactory";
 
 vi.mock("@/api/workspace", async (importActual) => {
 	const { LazyStream } = await importActual<typeof import("@/api/workspace")>();
@@ -51,6 +55,7 @@ vi.mock("@/api/workspace", async (importActual) => {
 	const stream = () => Promise.resolve(new MockEventStream());
 	return {
 		LazyStream,
+		getLatestVersionMessage: vi.fn(() => Promise.resolve("")),
 		startWorkspace: vi.fn((ctx: { workspace: Workspace }) =>
 			Promise.resolve(ctx.workspace),
 		),
@@ -67,6 +72,15 @@ vi.mock("@/api/updateParameters", async (importActual) => {
 	return {
 		...actual,
 		collectUpdateParameters: vi.fn(() => Promise.resolve([])),
+	};
+});
+
+vi.mock("@/api/dynamicParameters", async (importActual) => {
+	const actual = await importActual<typeof import("@/api/dynamicParameters")>();
+	return {
+		...actual,
+		collectDynamicParameters: vi.fn(() => Promise.resolve([])),
+		reviseRejectedParameters: vi.fn(),
 	};
 });
 
@@ -96,6 +110,18 @@ const CONFIRM_MESSAGE =
 // The message shown by confirmConnectToExisting.
 const UPDATE_FAILED_MESSAGE = "Failed to update testuser/test-workspace";
 
+/** The 400 a build returns when the server rejects its parameters. */
+function parameterRejection(detail: string) {
+	const error = createAxiosError(400, "Request failed with status code 400");
+	if (error.response) {
+		error.response.data = {
+			message: "Unable to validate parameters",
+			validations: [{ field: "region", detail }],
+		};
+	}
+	return error;
+}
+
 function runningWorkspace(
 	agentOverrides: Partial<WorkspaceAgent> = {},
 	buildOverrides: Partial<Workspace["latest_build"]> = {},
@@ -109,7 +135,10 @@ function runningWorkspace(
 function setup(
 	startupMode: StartupMode = "start",
 	telemetry?: TelemetryService,
-	signal?: AbortSignal,
+	{
+		signal,
+		client = {},
+	}: { signal?: AbortSignal; client?: Partial<CoderApi> } = {},
 ) {
 	enableLocalTelemetry();
 	const progress = new MockProgress<{ message?: string }>();
@@ -117,7 +146,7 @@ function setup(
 	const sm = new WorkspaceStateMachine(
 		{
 			parts: DEFAULT_PARTS,
-			workspaceClient: {} as CoderApi,
+			workspaceClient: client as CoderApi,
 			binaryPath: "/usr/bin/coder",
 			serverFeatures: {
 				tasks: false,
@@ -133,7 +162,11 @@ function setup(
 			signal,
 		},
 		startupMode,
-		createMockServiceContainer({ telemetry, logger: createMockLogger() }),
+		createMockServiceContainer({
+			telemetry,
+			logger: createMockLogger(),
+			workspaceUpdatePanelFactory: {} as WorkspaceUpdatePanelFactory,
+		}),
 	);
 	return { sm, progress, userInteraction };
 }
@@ -277,6 +310,54 @@ describe("WorkspaceStateMachine", () => {
 			});
 		});
 
+		it("shows the server's reasons when the build rejects the parameters", async () => {
+			vi.mocked(updateWorkspace).mockRejectedValueOnce(
+				parameterRejection("Unknown region"),
+			);
+			const { sm, progress, userInteraction } = setup("update");
+			userInteraction.setResponse(UPDATE_FAILED_MESSAGE, "Connect Anyway");
+			const ws = createWorkspace({
+				template_use_classic_parameter_flow: true,
+				latest_build: { status: "stopped" },
+			});
+
+			await sm.processWorkspace(ws, progress);
+
+			expect(userInteraction.getMessageCalls()[0].options).toMatchObject({
+				detail: "Unable to validate parameters\nregion: Unknown region",
+			});
+			expect(reviseRejectedParameters).not.toHaveBeenCalled();
+		});
+
+		it("reopens the form when the build rejects dynamic parameters", async () => {
+			const rejection = parameterRejection("Unknown region");
+			vi.mocked(updateWorkspace).mockRejectedValueOnce(rejection);
+			const revised = [{ name: "region", value: "us" }];
+			vi.mocked(reviseRejectedParameters).mockResolvedValueOnce(revised);
+			const ws = createWorkspace({
+				template_use_classic_parameter_flow: false,
+				latest_build: { status: "stopped" },
+			});
+			const { sm, progress } = setup("update", undefined, {
+				client: { getWorkspace: vi.fn().mockResolvedValue(ws) },
+			});
+
+			await sm.processWorkspace(ws, progress);
+
+			expect(reviseRejectedParameters).toHaveBeenCalledWith(
+				expect.anything(),
+				ws,
+				[],
+				[{ field: "region", detail: "Unknown region" }],
+				expect.any(Function),
+			);
+			expect(updateWorkspace).toHaveBeenLastCalledWith(
+				expect.anything(),
+				revised,
+			);
+			expect(startWorkspace).not.toHaveBeenCalled();
+		});
+
 		it("rethrows when the update fails and the user dismisses the prompt", async () => {
 			vi.mocked(updateWorkspace).mockRejectedValueOnce(
 				new Error("template not found"),
@@ -295,7 +376,10 @@ describe("WorkspaceStateMachine", () => {
 				new WorkspaceUpdateCancelledError(),
 			);
 			const { sm, progress } = setup("update");
-			const ws = createWorkspace({ latest_build: { status: "stopped" } });
+			const ws = createWorkspace({
+				template_use_classic_parameter_flow: true,
+				latest_build: { status: "stopped" },
+			});
 
 			expect(await sm.processWorkspace(ws, progress)).toBe(false);
 			expect(updateWorkspace).not.toHaveBeenCalled();
@@ -306,7 +390,9 @@ describe("WorkspaceStateMachine", () => {
 		it("does not start once aborted", async () => {
 			const abort = new AbortController();
 			abort.abort();
-			const { sm, progress } = setup("start", undefined, abort.signal);
+			const { sm, progress } = setup("start", undefined, {
+				signal: abort.signal,
+			});
 			const ws = createWorkspace({ latest_build: { status: "stopped" } });
 
 			await expect(sm.processWorkspace(ws, progress)).rejects.toMatchObject({
@@ -341,6 +427,24 @@ describe("WorkspaceStateMachine", () => {
 
 			expect(updateWorkspace).toHaveBeenCalledOnce();
 			expect(startWorkspace).not.toHaveBeenCalled();
+		});
+
+		it("shows the latest version's message when offering the update", async () => {
+			vi.mocked(getLatestVersionMessage).mockResolvedValueOnce(
+				"Adds a GPU option.",
+			);
+			const { sm, progress, userInteraction } = setup("none");
+			userInteraction.setResponse(CONFIRM_MESSAGE, "Start");
+			const ws = createWorkspace({
+				outdated: true,
+				latest_build: { status: "stopped" },
+			});
+
+			await sm.processWorkspace(ws, progress);
+
+			expect(userInteraction.getMessageCalls()[0].options).toMatchObject({
+				detail: "Adds a GPU option.",
+			});
 		});
 
 		it("does not offer 'Update and Start' when workspace is not outdated", async () => {

@@ -29,6 +29,7 @@ import type {
 } from "coder/site/src/api/typesGenerated";
 
 import type { CliManager } from "@/cli/cliManager";
+import type { WorkspaceUpdatePanelFactory } from "@/webviews/workspaceUpdate/workspaceUpdatePanelFactory";
 
 const BASE_URL = "https://dev.coder.com";
 const AUTHORITY = "ssh-remote+coder-vscode.dev.coder.com--foo--bar.main";
@@ -82,6 +83,7 @@ function setup(picked: Workspace, recents: string[] = []) {
 		} as unknown as CliManager,
 		pathResolver: new PathResolver("/mock/global", "/mock/log"),
 		mementoManager: new MementoManager(new InMemoryMemento()),
+		workspaceUpdatePanelFactory: {} as WorkspaceUpdatePanelFactory,
 	});
 	const connectionSetup = new ConnectionSetup(
 		services,

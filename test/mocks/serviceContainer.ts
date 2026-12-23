@@ -10,6 +10,7 @@ import type { PathResolver } from "@/storage/pathResolver";
 import type { SecretsManager } from "@/storage/secretsManager";
 import type { TelemetryService } from "@/telemetry/service";
 import type { ContextManager } from "@/vscode/contextManager";
+import type { WorkspaceUpdatePanelFactory } from "@/webviews/workspaceUpdate/workspaceUpdatePanelFactory";
 
 /**
  * Minimal `ServiceContainer` stub for tests. Pass only the services the unit
@@ -26,6 +27,7 @@ export function createMockServiceContainer(
 		pathResolver?: PathResolver;
 		contextManager?: ContextManagerLike;
 		loginCoordinator?: LoginCoordinatorLike;
+		workspaceUpdatePanelFactory?: WorkspaceUpdatePanelFactory;
 	} = {},
 ): ServiceContainer {
 	const telemetry = overrides.telemetry ?? createTestTelemetryService();
@@ -52,6 +54,11 @@ export function createMockServiceContainer(
 				"loginCoordinator",
 				overrides.loginCoordinator,
 			) as LoginCoordinator,
+		getWorkspaceUpdatePanelFactory: () =>
+			required(
+				"workspaceUpdatePanelFactory",
+				overrides.workspaceUpdatePanelFactory,
+			),
 	} as ServiceContainer;
 }
 
