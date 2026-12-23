@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as vscode from "vscode";
 
 import { getProxyForUrl } from "@/api/proxy";
 import {
@@ -11,6 +12,7 @@ import { sessionId } from "@/telemetry/ids";
 import {
 	clearProxyEnv,
 	config,
+	MockTerminal,
 	PROXY_URL as proxy,
 	withProxy,
 	type Settings,
@@ -21,10 +23,22 @@ const sessionEnv = {
 	CODER_TRACE_SESSION_ID: sessionId,
 	CODER_SSH_SESSION_TYPE: "vscode",
 };
+const connection = {
+	sessionApp: "vscode",
+	remoteAuthority: "ssh-remote+coder-vscode.dev.coder.com--user--ws",
+};
 type Environment = Record<string, string | undefined>;
+
+const { __openTerminal: openTerminal, __closeTerminal: closeTerminal } =
+	vscode.window as typeof vscode.window &
+		Record<
+			"__openTerminal" | "__closeTerminal",
+			(terminal: vscode.Terminal) => void
+		>;
 
 beforeEach(() => {
 	vi.unstubAllEnvs();
+	vi.mocked(vscode.workspace.fs.stat).mockReset();
 });
 
 describe("getSshProxyEnvironment", () => {
@@ -124,7 +138,7 @@ describe("applySshEnvironment", () => {
 		const applied = applySshEnvironment(
 			config(withProxy({ "coder.proxyBypass": "internal.example.com" })),
 			collection,
-			"vscode",
+			connection,
 			env,
 		);
 
@@ -141,7 +155,7 @@ describe("applySshEnvironment", () => {
 		const env: Environment = {};
 		const collection = fakeEnvCollection();
 
-		applySshEnvironment(config(), collection, "vscode", env);
+		applySshEnvironment(config(), collection, connection, env);
 
 		expect(env).toEqual(sessionEnv);
 		expect(collection.vars).toEqual(sessionEnv);
@@ -158,7 +172,7 @@ describe("applySshEnvironment", () => {
 		applySshEnvironment(
 			config(withProxy({ "http.proxySupport": "off" })),
 			collection,
-			"vscode",
+			connection,
 			env,
 		);
 
@@ -176,7 +190,7 @@ describe("applySshEnvironment", () => {
 		const applied = applySshEnvironment(
 			config(withProxy()),
 			fakeEnvCollection(),
-			"vscode",
+			connection,
 			env,
 		);
 
@@ -193,7 +207,7 @@ describe("applySshEnvironment", () => {
 		const applied = applySshEnvironment(
 			config(withProxy()),
 			fakeEnvCollection(),
-			"vscode",
+			connection,
 			env,
 		);
 		expect(env.HTTP_PROXY).toBe(proxy);
@@ -208,7 +222,7 @@ describe("applySshEnvironment", () => {
 		const applied = applySshEnvironment(
 			config(withProxy()),
 			fakeEnvCollection(),
-			"vscode",
+			connection,
 		);
 
 		try {
@@ -223,7 +237,7 @@ describe("applySshEnvironment", () => {
 		const applied = applySshEnvironment(
 			config(withProxy()),
 			fakeEnvCollection(),
-			"vscode",
+			connection,
 		);
 
 		try {
@@ -235,12 +249,120 @@ describe("applySshEnvironment", () => {
 	});
 });
 
+describe("applySshEnvironment in terminals", () => {
+	const allVars = { ...proxyEnv, ...sessionEnv };
+	const stat = vi.mocked(vscode.workspace.fs.stat);
+	const localFolder = vscode.Uri.file("/home/user");
+
+	afterEach(() => {
+		[...vscode.window.terminals].forEach(closeTerminal);
+	});
+
+	function apply() {
+		const env: Environment = {};
+		const collection = fakeEnvCollection();
+		const applied = applySshEnvironment(
+			config(withProxy()),
+			collection,
+			connection,
+			env,
+		);
+		return { env, vars: collection.vars, applied };
+	}
+
+	it("removes the variables from terminals only, once the remote responds", async () => {
+		const { env, vars } = apply();
+		expect(vars).toEqual(allVars);
+
+		await flush();
+
+		expect(vars).toEqual({});
+		expect(env).toEqual(allVars);
+		expect(stat.mock.calls[0][0]).toMatchObject({
+			scheme: "vscode-remote",
+			authority: connection.remoteAuthority,
+		});
+	});
+
+	it("keeps the variables when the remote fails to respond", async () => {
+		stat.mockRejectedValue(new Error("Canceled"));
+		const { vars } = apply();
+
+		await flush();
+
+		expect(vars).toEqual(allVars);
+	});
+
+	it("sets the variables again until ssh has started and the remote responds", async () => {
+		const { vars } = apply();
+		await flush();
+		const staleResponse = Promise.withResolvers<vscode.FileStat>();
+		stat.mockReturnValue(staleResponse.promise);
+		const sshStarted = Promise.withResolvers<undefined>();
+		const sshTerminal = new MockTerminal({ cwd: localFolder });
+
+		closeTerminal(sshTerminal);
+		expect(vars).toEqual(allVars);
+
+		stat.mockReset();
+		openTerminal(Object.assign(sshTerminal, { processId: sshStarted.promise }));
+		staleResponse.resolve({} as vscode.FileStat);
+		await flush();
+		expect(vars).toEqual(allVars);
+
+		sshStarted.resolve(undefined);
+		await flush();
+		expect(vars).toEqual({});
+	});
+
+	it("protects workspace terminals before setting the variables for ssh", async () => {
+		const { vars } = apply();
+		await flush();
+		const workspaceTerminal = new MockTerminal();
+		let setTooEarly = false;
+		workspaceTerminal.sendText.mockImplementation(() => {
+			setTooEarly ||= "HTTP_PROXY" in vars;
+		});
+		const sshTerminal = new MockTerminal({ cwd: localFolder });
+
+		openTerminal(workspaceTerminal);
+		openTerminal(
+			new MockTerminal({ cwd: localFolder.with({ scheme: "vscode-remote" }) }),
+		);
+		expect(vars).toEqual({});
+
+		openTerminal(sshTerminal);
+		expect(vars).toEqual(allVars);
+		expect(workspaceTerminal.sendText).toHaveBeenCalled();
+		expect(setTooEarly).toBe(false);
+		expect(sshTerminal.sendText).not.toHaveBeenCalled();
+	});
+
+	it("leaves the next connection's variables alone after dispose", async () => {
+		const { vars, applied } = apply();
+		applied.dispose();
+		vars.HTTP_PROXY = proxy;
+
+		await flush();
+
+		expect(vars).toEqual({ HTTP_PROXY: proxy });
+	});
+});
+
+/** Lets settled promises run their continuations. */
+function flush(): Promise<void> {
+	return new Promise((resolve) => setImmediate(resolve));
+}
+
 function fakeEnvCollection() {
 	const vars: Record<string, string> = {};
 	return {
 		persistent: true,
 		replace: (variable: string, value: string) => {
 			vars[variable] = value;
+		},
+		delete: (variable: string) => {
+			delete vars[variable];
 		},
 		clear: () => {
 			for (const key of Object.keys(vars)) {

@@ -276,7 +276,10 @@ export class Remote {
 				applySshEnvironment(
 					vscode.workspace.getConfiguration(),
 					this.extensionContext.environmentVariableCollection,
-					connection.sessionApp,
+					{
+						sessionApp: connection.sessionApp,
+						remoteAuthority: args.remoteAuthority,
+					},
 				),
 			);
 

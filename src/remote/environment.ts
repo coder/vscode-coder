@@ -4,6 +4,8 @@ import { joinNoProxy, pinProxyEnv } from "../api/proxy";
 import { LocalProxySettings } from "../settings/proxy";
 import { sessionId } from "../telemetry/ids";
 
+import { preventTerminalRestarts } from "./terminalRestarts";
+
 import type {
 	GlobalEnvironmentVariableCollection,
 	WorkspaceConfiguration,
@@ -13,7 +15,20 @@ import type { WatchedSetting } from "../configWatcher";
 
 export const SESSION_TYPE_ENV = "CODER_SSH_SESSION_TYPE";
 
+/** Variables that workspace terminals must not inherit. */
+const LOCAL_ONLY_ENV = [
+	"HTTP_PROXY",
+	"HTTPS_PROXY",
+	"NO_PROXY",
+	"CODER_TRACE_SESSION_ID",
+	SESSION_TYPE_ENV,
+] as const;
+
 type Environment = Record<string, string | undefined>;
+type TerminalEnvironmentCollection = Pick<
+	GlobalEnvironmentVariableCollection,
+	"persistent" | "replace" | "delete" | "clear"
+>;
 type SshProxyEnvironment = Partial<
 	Record<"HTTP_PROXY" | "HTTPS_PROXY" | "NO_PROXY", string>
 >;
@@ -62,11 +77,11 @@ export const SSH_PROXY_SETTINGS: ReadonlyArray<
  */
 export function applySshEnvironment(
 	cfg: Pick<WorkspaceConfiguration, "get">,
-	collection: Pick<
-		GlobalEnvironmentVariableCollection,
-		"persistent" | "replace" | "clear"
-	>,
-	sessionApp: string,
+	collection: TerminalEnvironmentCollection,
+	{
+		sessionApp,
+		remoteAuthority,
+	}: { sessionApp: string; remoteAuthority: string },
 	env: Environment = process.env,
 ): { dispose(): void } {
 	const values: Environment = {
@@ -74,23 +89,91 @@ export function applySshEnvironment(
 		CODER_TRACE_SESSION_ID: sessionId,
 		[SESSION_TYPE_ENV]: sessionApp,
 	};
-	const restoreEnv = applyEnvironment(values, env);
+	const applied = [
+		applyEnvironment(values, env),
+		applyTerminalEnvironment(values, collection, remoteAuthority),
+	];
+	return { dispose: () => applied.forEach((entry) => entry.dispose()) };
+}
+
+/**
+ * Remote-SSH may run ssh or scp in a local terminal. VS Code also applies `values`
+ * to workspace terminals, so set them only until the remote responds.
+ */
+function applyTerminalEnvironment(
+	values: Environment,
+	collection: TerminalEnvironmentCollection,
+	remoteAuthority: string,
+): { dispose(): void } {
+	let latestRefresh = 0;
+
+	const refresh = async () => {
+		const thisRefresh = ++latestRefresh;
+		preventTerminalRestarts(
+			vscode.window.terminals.filter((terminal) => !isLocalTerminal(terminal)),
+		);
+		// Set before any await, since a terminal reads these right after it opens.
+		for (const [key, value] of Object.entries(values)) {
+			if (value) {
+				collection.replace(key, value);
+			}
+		}
+		try {
+			await localTerminalsStarted();
+			await remoteResponds(remoteAuthority);
+		} catch {
+			return; // Keep them set: ssh may need the proxy to reconnect.
+		}
+		// Skip if a later refresh or dispose took over.
+		if (thisRefresh === latestRefresh) {
+			LOCAL_ONLY_ENV.forEach((key) => collection.delete(key));
+		}
+	};
+	const onTerminalChange = (terminal: vscode.Terminal) => {
+		if (isLocalTerminal(terminal)) {
+			void refresh();
+		}
+	};
 
 	collection.persistent = false;
 	// Drop stale vars from a prior connect (e.g. NO_PROXY set last time, not now).
 	collection.clear();
-	for (const [key, value] of Object.entries(values)) {
-		if (value) {
-			collection.replace(key, value);
-		}
-	}
+	void refresh();
+	// When ssh dies, either event can come first depending on the platform.
+	const onOpen = vscode.window.onDidOpenTerminal(onTerminalChange);
+	const onClose = vscode.window.onDidCloseTerminal(onTerminalChange);
 
 	return {
 		dispose() {
-			restoreEnv.dispose();
+			latestRefresh++;
+			onOpen.dispose();
+			onClose.dispose();
 			collection.clear();
 		},
 	};
+}
+
+/** A terminal has a process ID only once it has read its environment. */
+async function localTerminalsStarted(): Promise<void> {
+	const localTerminals = vscode.window.terminals.filter(isLocalTerminal);
+	await Promise.all(localTerminals.map((terminal) => terminal.processId));
+}
+
+/** VS Code holds remote file requests until the connection is up. */
+async function remoteResponds(remoteAuthority: string): Promise<void> {
+	await vscode.workspace.fs.stat(
+		vscode.Uri.from({
+			scheme: "vscode-remote",
+			authority: remoteAuthority,
+			path: "/",
+		}),
+	);
+}
+
+/** In a remote window, VS Code runs a terminal locally when its cwd is a file URI. */
+function isLocalTerminal({ creationOptions }: vscode.Terminal): boolean {
+	const cwd = "cwd" in creationOptions ? creationOptions.cwd : undefined;
+	return cwd instanceof vscode.Uri && cwd.scheme === "file";
 }
 
 /** The proxy portion of the SSH environment, derived from VS Code's settings. */

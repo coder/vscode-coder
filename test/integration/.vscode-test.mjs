@@ -9,7 +9,7 @@ const versions = ["1.105.0", "stable"];
 // Paths resolve against this file's directory.
 const baseConfig = {
 	files: "../../out/test/integration/**/*.test.js",
-	extensionDevelopmentPath: "../..",
+	extensionDevelopmentPath: ["../..", "../fixtures/terminal-env-extension"],
 	launchArgs: ["--enable-proposed-api", "coder.coder-remote", "--disable-gpu"],
 	mocha: {
 		ui: "tdd",
