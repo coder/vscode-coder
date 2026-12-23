@@ -65,11 +65,10 @@ On Windows, Windows OpenSSH expands `~` from `HOME`, else the profile. Git for
 Windows ssh uses `HOME`, else `HOMEDRIVE` and `HOMEPATH`, which Windows sets
 at logon: the profile by default, a network drive such as `H:\` for a domain
 home folder. The include keeps `~/...` when `HOME` is unset and both homes are
-the profile. Otherwise a drive path gets `/C:/...` for Windows OpenSSH (before
-8.0 its only absolute spelling) and `/c/...` for Git for Windows ssh, and each
-build skips the other; a UNC path gets `//server/...`. The default setup
-avoids `/c/...` because Windows OpenSSH reads it as `\c\...` on the current
-drive, a folder any local user can create.
+the profile. Otherwise a drive path gets `C:/...` for Windows OpenSSH 8.0+ and
+`//\?/C:/...` (`?` escaped from globbing) for older ones and Git for Windows
+ssh, and each build skips the other; a UNC path gets `//server/...`. It never
+gets `/c/...`, which Windows OpenSSH reads as `\c\...` on the current drive.
 
 Without `-F`, Git for Windows ssh reads `.ssh/config` in its own home, so that
 file gains the include block too. The extension waits at most 5 seconds for
