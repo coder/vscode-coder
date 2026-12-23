@@ -30,11 +30,10 @@ const connection = {
 type Environment = Record<string, string | undefined>;
 
 const { __openTerminal: openTerminal, __closeTerminal: closeTerminal } =
-	vscode.window as typeof vscode.window &
-		Record<
-			"__openTerminal" | "__closeTerminal",
-			(terminal: vscode.Terminal) => void
-		>;
+	vscode.window as typeof vscode.window & {
+		__openTerminal: (terminal: vscode.Terminal) => void;
+		__closeTerminal: (terminal: vscode.Terminal) => void;
+	};
 
 beforeEach(() => {
 	vi.unstubAllEnvs();

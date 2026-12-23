@@ -83,7 +83,7 @@ export function applySshEnvironment(
 		remoteAuthority,
 	}: { sessionApp: string; remoteAuthority: string },
 	env: Environment = process.env,
-): { dispose(): void } {
+): vscode.Disposable {
 	const values: Environment = {
 		...getSshProxyEnvironment(cfg),
 		CODER_TRACE_SESSION_ID: sessionId,
@@ -93,7 +93,13 @@ export function applySshEnvironment(
 		applyEnvironment(values, env),
 		applyTerminalEnvironment(values, collection, remoteAuthority),
 	];
-	return { dispose: () => applied.forEach((entry) => entry.dispose()) };
+	return {
+		dispose() {
+			for (const entry of applied) {
+				entry.dispose();
+			}
+		},
+	};
 }
 
 /**
@@ -104,7 +110,7 @@ function applyTerminalEnvironment(
 	values: Environment,
 	collection: TerminalEnvironmentCollection,
 	remoteAuthority: string,
-): { dispose(): void } {
+): vscode.Disposable {
 	let latestRefresh = 0;
 
 	const refresh = async () => {
@@ -201,7 +207,7 @@ export function getSshProxyEnvironment(
 function applyEnvironment(
 	values: Environment,
 	env: Environment,
-): { dispose(): void } {
+): vscode.Disposable {
 	// Stored `undefined` means the key was absent and should be deleted on cleanup.
 	const previous: Environment = {};
 	const unpins: Array<() => void> = [];
