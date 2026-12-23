@@ -127,12 +127,10 @@ async function collectTelemetryFiles(
 ): Promise<Map<string, Uint8Array>> {
 	return prefixFiles(
 		"vscode-logs/telemetry",
-		await collectDirFiles(
-			telemetryDir,
-			logger,
-			localJsonlFiles.isFileName,
-			false,
-		),
+		await collectDirFiles(telemetryDir, logger, {
+			filter: localJsonlFiles.isFileName,
+			warnOnMissing: false,
+		}),
 	);
 }
 
@@ -159,11 +157,9 @@ async function collectProxyLogs(
 			prefixFiles(
 				"vscode-logs/proxy",
 				// Already added above; don't double-bundle.
-				await collectDirFiles(
-					sources.proxyLogDir,
-					logger,
-					(name) => isProxyLogFile(name) && name !== activeBasename,
-				),
+				await collectDirFiles(sources.proxyLogDir, logger, {
+					filter: (name) => isProxyLogFile(name) && name !== activeBasename,
+				}),
 			),
 		);
 	}
@@ -183,7 +179,7 @@ async function collectVsCodeWindowLogs(
 			files,
 			prefixFiles(
 				"vscode-logs/extension",
-				await collectDirFiles(extensionLogDir, logger, isLogFile),
+				await collectDirFiles(extensionLogDir, logger, { filter: isLogFile }),
 			),
 		);
 		const exthostDir = path.dirname(extensionLogDir);
@@ -211,8 +207,7 @@ async function collectVsCodeWindowLogs(
 		const extLogs = await collectDirFiles(
 			path.join(window.windowPath, "exthost", extensionId),
 			logger,
-			isLogFile,
-			false,
+			{ filter: isLogFile, warnOnMissing: false },
 		);
 		// Window never hosted Coder; its SSH logs aren't ours.
 		if (extLogs.size === 0) continue;
@@ -229,12 +224,10 @@ async function collectVsCodeWindowLogs(
 			files,
 			prefixFiles(
 				`vscode-logs/window/${normalizeZipPath(window.relativePath)}`,
-				await collectDirFiles(
-					window.windowPath,
-					logger,
-					isWindowLogFile,
-					false,
-				),
+				await collectDirFiles(window.windowPath, logger, {
+					filter: isWindowLogFile,
+					warnOnMissing: false,
+				}),
 			),
 		);
 

@@ -184,19 +184,22 @@ describe("authority construction", () => {
 	it("preserves the editor URI scheme and integrates with toSafeHost", () => {
 		useEditor("cursor--dev");
 		expect(
-			toRemoteAuthority("https://ほげ", "alice", "workspace", "main"),
+			toRemoteAuthority("https://ほげ", {
+				owner: "alice",
+				workspace: "workspace",
+				agent: "main",
+			}),
 		).toBe("ssh-remote+coder-cursor--dev.xn--18j4d--alice--workspace.main");
 	});
 
 	it.each(["-dev", "dev-", "dev_1", "_dev_"])(
 		"round-trips legacy agent %j without changing the authority format",
 		(agent) => {
-			const authority = toRemoteAuthority(
-				"https://xn--bcher-kva.example",
-				"alice",
-				"dev",
+			const authority = toRemoteAuthority("https://xn--bcher-kva.example", {
+				owner: "alice",
+				workspace: "dev",
 				agent,
-			);
+			});
 			expect(authority).toBe(
 				`ssh-remote+coder-vscode.xn--bcher-kva.example--alice--dev.${agent}`,
 			);
@@ -215,7 +218,11 @@ describe("authority construction", () => {
 		["https://[::1]:8080", "https_[::1]_8080"],
 	])("round-trips the origin of %s as %s", (url, safeHostname) => {
 		vi.spyOn(os, "platform").mockReturnValue("linux");
-		const authority = toRemoteAuthority(url, "alice", "dev", "main");
+		const authority = toRemoteAuthority(url, {
+			owner: "alice",
+			workspace: "dev",
+			agent: "main",
+		});
 
 		expect(authority).toBe(
 			`ssh-remote+coder-vscode.${safeHostname}--alice--dev.main`,
@@ -230,7 +237,10 @@ describe("authority construction", () => {
 
 	it("omits an absent agent", () => {
 		expect(
-			toRemoteAuthority("https://dev.coder.com", "foo", "bar", undefined),
+			toRemoteAuthority("https://dev.coder.com", {
+				owner: "foo",
+				workspace: "bar",
+			}),
 		).toBe("ssh-remote+coder-vscode.dev.coder.com--foo--bar");
 	});
 
@@ -246,7 +256,10 @@ describe("authority construction", () => {
 	it("rejects an empty editor URI scheme at prefix construction", () => {
 		useEditor("");
 		expect(() =>
-			toRemoteAuthority("https://dev.coder.com", "foo", "bar", undefined),
+			toRemoteAuthority("https://dev.coder.com", {
+				owner: "foo",
+				workspace: "bar",
+			}),
 		).toThrow("must not be empty");
 	});
 
@@ -274,7 +287,7 @@ describe("authority construction", () => {
 		"rejects server-provided identifiers with $label",
 		({ owner, workspace, agent }) => {
 			expect(() =>
-				toRemoteAuthority("https://dev.coder.com", owner, workspace, agent),
+				toRemoteAuthority("https://dev.coder.com", { owner, workspace, agent }),
 			).toThrow(/Cannot (use|connect)/);
 		},
 	);
@@ -283,9 +296,9 @@ describe("authority construction", () => {
 	it.each(["https://a$(id).com", "https://a;id.com", "https://a&id.com"])(
 		"rejects shell-unsafe deployment host %j",
 		(baseUrl) => {
-			expect(() => toRemoteAuthority(baseUrl, "foo", "bar", undefined)).toThrow(
-				/Cannot use this deployment hostname/,
-			);
+			expect(() =>
+				toRemoteAuthority(baseUrl, { owner: "foo", workspace: "bar" }),
+			).toThrow(/Cannot use this deployment hostname/);
 		},
 	);
 });

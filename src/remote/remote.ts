@@ -37,6 +37,7 @@ import {
 	classifySshHost,
 	parseRemoteAuthority,
 	sshHostOf,
+	type WorkspaceRef,
 } from "./authority";
 import { type ConnectionSetup, resolveReadyAgent } from "./connectionSetup";
 import { applySshEnvironment, SSH_PROXY_SETTINGS } from "./environment";
@@ -91,9 +92,7 @@ interface RemoteSetupContext {
  */
 export function workspaceLabelSuffix(
 	remoteAuthority: string,
-	owner: string,
-	workspace: string,
-	agent?: string,
+	{ owner, workspace, agent }: WorkspaceRef,
 ): string {
 	let suffix = `Coder: ${owner}∕${workspace}`;
 	if (agent) {
@@ -311,8 +310,7 @@ export class Remote {
 			// Register before connection so the label still displays!
 			let labelFormatterDisposable = this.registerLabelFormatter(
 				args.remoteAuthority,
-				foundWorkspace.owner_name,
-				foundWorkspace.name,
+				{ owner: foundWorkspace.owner_name, workspace: foundWorkspace.name },
 			);
 			disposables.push({
 				dispose: () => {
@@ -432,9 +430,11 @@ export class Remote {
 				labelFormatterDisposable.dispose();
 				labelFormatterDisposable = this.registerLabelFormatter(
 					args.remoteAuthority,
-					workspace.owner_name,
-					workspace.name,
-					agent.name,
+					{
+						owner: workspace.owner_name,
+						workspace: workspace.name,
+						agent: agent.name,
+					},
 				);
 			};
 
@@ -781,9 +781,7 @@ export class Remote {
 
 	private registerLabelFormatter(
 		remoteAuthority: string,
-		owner: string,
-		workspace: string,
-		agent?: string,
+		ref: WorkspaceRef,
 	): vscode.Disposable {
 		// VS Code caches resource label formatters in it's global storage SQLite database
 		// under the key "memento/cachedResourceLabelFormatters2".
@@ -794,12 +792,7 @@ export class Remote {
 				label: "${path}",
 				separator: "/",
 				tildify: true,
-				workspaceSuffix: workspaceLabelSuffix(
-					remoteAuthority,
-					owner,
-					workspace,
-					agent,
-				),
+				workspaceSuffix: workspaceLabelSuffix(remoteAuthority, ref),
 			},
 		});
 	}

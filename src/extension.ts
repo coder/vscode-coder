@@ -373,7 +373,19 @@ async function doActivate(
 	);
 	commandManager.register(
 		"coder.openDevContainer",
-		editor.openDevContainer.bind(editor),
+		(
+			owner: string,
+			workspace: string,
+			agent: string,
+			name: string,
+			folder: string,
+			localWorkspaceFolder?: string,
+			localConfigFile?: string,
+		) =>
+			editor.openDevContainer(
+				{ owner, workspace, agent },
+				{ name, folder, localWorkspaceFolder, localConfigFile },
+			),
 	);
 	commandManager.register(
 		"coder.openFromSidebar",

@@ -56,13 +56,11 @@ export function getGlobalShellFlags(
 	validateDeploymentUrl(auth.url);
 	return [
 		escapeCommandArg("--token="),
-		...buildGlobalFlags(
-			configs,
-			auth,
-			escapeCommandArg,
-			escapeProxyCommandArg,
-			escapeProxyCommandPath,
-		),
+		...buildGlobalFlags(configs, auth, {
+			userFlag: escapeCommandArg,
+			literal: escapeProxyCommandArg,
+			path: escapeProxyCommandPath,
+		}),
 	];
 }
 
@@ -71,10 +69,20 @@ export function getGlobalFlags(
 	configs: Pick<WorkspaceConfiguration, "get">,
 	auth: CliAuth,
 ): string[] {
-	return buildGlobalFlags(configs, auth, identity, identity, identity);
+	return buildGlobalFlags(configs, auth, {
+		userFlag: identity,
+		literal: identity,
+		path: identity,
+	});
 }
 
 const identity = (s: string) => s;
+
+interface FlagEscapers {
+	userFlag: (s: string) => string;
+	literal: (s: string) => string;
+	path: (s: string) => string;
+}
 
 /**
  * `process.env` without `CODER_SESSION_TOKEN` (any letter case, optionally
@@ -96,9 +104,7 @@ function isSessionTokenEnv(name: string): boolean {
 function buildGlobalFlags(
 	configs: Pick<WorkspaceConfiguration, "get">,
 	auth: CliAuth,
-	escUserFlag: (s: string) => string,
-	escValue: (s: string) => string,
-	escPath: (s: string) => string,
+	escape: FlagEscapers,
 ): string[] {
 	// Escape after stripping so expansion whitespace stays in one shell token.
 	// User flags keep shell expansion (e.g. `$VAR`); the auth values and
@@ -106,16 +112,16 @@ function buildGlobalFlags(
 	const flags = stripManagedFlags(
 		getExpandedUserGlobalFlags(configs),
 		auth.store === "extension",
-	).map(escUserFlag);
+	).map(escape.userFlag);
 	if (auth.store === "extension") {
-		flags.push("--global-config", escPath(auth.configDir));
+		flags.push("--global-config", escape.path(auth.configDir));
 	}
-	flags.push("--url", escValue(auth.url));
+	flags.push("--url", escape.literal(auth.url));
 	flags.push(`--use-keyring=${auth.useKeyring}`);
 	if (auth.refuseRedirects) {
 		flags.push("--allow-redirects=false");
 	}
-	return [...flags, ...getHeaderArgs(configs, escValue)];
+	return [...flags, ...getHeaderArgs(configs, escape.literal)];
 }
 
 /** Drops `--use-keyring`, and `--global-config` when the extension supplies its own. */

@@ -81,11 +81,17 @@ export async function readDirents(
 	}
 }
 
+export interface CollectDirFilesOptions {
+	/** Defaults to every file. */
+	filter?: (name: string) => boolean;
+	/** Defaults to true. */
+	warnOnMissing?: boolean;
+}
+
 export async function collectDirFiles(
 	dirPath: string,
 	logger: Logger,
-	filter: (name: string) => boolean = () => true,
-	warnOnMissing = true,
+	{ filter = () => true, warnOnMissing = true }: CollectDirFilesOptions = {},
 ): Promise<Map<string, Uint8Array>> {
 	const results = new Map<string, Uint8Array>();
 	const entries = await readDirents(dirPath, logger, warnOnMissing);

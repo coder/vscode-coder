@@ -263,13 +263,13 @@ describe("uriHandler", () => {
 
 			expect(t.deploymentManager.setDeployment).toHaveBeenCalled();
 			expect(t.commands.openDevContainer).toHaveBeenCalledWith(
-				"o",
-				"w",
-				"a",
-				"c",
-				"/f",
-				"/l",
-				"/cfg",
+				{ owner: "o", workspace: "w", agent: "a" },
+				{
+					name: "c",
+					folder: "/f",
+					localWorkspaceFolder: "/l",
+					localConfigFile: "/cfg",
+				},
 			);
 		});
 
@@ -282,13 +282,8 @@ describe("uriHandler", () => {
 			);
 
 			expect(t.commands.openDevContainer).toHaveBeenCalledWith(
-				"o",
-				"w",
-				"a",
-				"c",
-				"/f",
-				"",
-				"",
+				{ owner: "o", workspace: "w", agent: "a" },
+				{ name: "c", folder: "/f" },
 			);
 			expect(t.showErrorMessage).not.toHaveBeenCalled();
 		});

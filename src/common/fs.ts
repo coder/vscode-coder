@@ -20,6 +20,11 @@ const transientRenameCodes: ReadonlySet<string> = new Set([
 	"EBUSY",
 ]);
 
+interface RenameRetryOptions {
+	timeoutMs?: number;
+	delayCapMs?: number;
+}
+
 /**
  * Rename with retry for transient Windows filesystem errors (EPERM, EACCES,
  * EBUSY). On Windows, antivirus, Search Indexer, cloud sync, or concurrent
@@ -34,8 +39,7 @@ export async function renameWithRetry(
 	renameFn: (src: string, dest: string) => Promise<void>,
 	source: string,
 	destination: string,
-	timeoutMs = 60_000,
-	delayCapMs = 100,
+	{ timeoutMs = 60_000, delayCapMs = 100 }: RenameRetryOptions = {},
 ): Promise<void> {
 	if (process.platform !== "win32") {
 		return renameFn(source, destination);

@@ -51,10 +51,18 @@ export interface SshProcessMonitorOptions {
 
 // 1 hour cleanup threshold for old network info files
 const CLEANUP_NETWORK_MAX_AGE_MS = 60 * 60 * 1000;
-// 7 day cleanup threshold for old proxy log files
-const CLEANUP_LOG_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-// Maximum number of proxy log files to keep during cleanup
-const CLEANUP_MAX_LOG_FILES = 20;
+
+interface LogRetention {
+	/** Never delete the newest files, up to this many. */
+	readonly maxFilesToKeep: number;
+	/** Beyond those, delete files older than this. */
+	readonly maxAgeMs: number;
+}
+
+const PROXY_LOG_RETENTION: LogRetention = {
+	maxFilesToKeep: 20,
+	maxAgeMs: 7 * 24 * 60 * 60 * 1000,
+};
 
 /**
  * Monitors the SSH process for a Coder workspace connection and displays
@@ -115,8 +123,7 @@ export class SshProcessMonitor implements vscode.Disposable {
 	 */
 	private static async cleanupOldLogFiles(
 		logDir: string,
-		maxFilesToKeep: number,
-		maxAgeMs: number,
+		{ maxFilesToKeep, maxAgeMs }: LogRetention,
 		logger: Logger,
 	): Promise<void> {
 		await cleanupFiles(logDir, logger, {
@@ -164,8 +171,7 @@ export class SshProcessMonitor implements vscode.Disposable {
 		if (options.proxyLogDir) {
 			SshProcessMonitor.cleanupOldLogFiles(
 				options.proxyLogDir,
-				CLEANUP_MAX_LOG_FILES,
-				CLEANUP_LOG_MAX_AGE_MS,
+				PROXY_LOG_RETENTION,
 				options.logger,
 			).catch(() => {
 				// Ignore cleanup errors - they shouldn't affect monitoring
