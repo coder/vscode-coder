@@ -20,6 +20,14 @@
 - The extension reports a missing Remote SSH extension only when you try to
   open a workspace or dev container in the editor.
 
+### Fixed
+
+- `git`, `curl`, `coder external-auth` and other tools no longer fail in
+  workspace terminals because of a proxy that only your own computer can reach.
+  Your local proxy settings are still used to connect, but terminals in the
+  workspace no longer pick them up. If a workspace needs a proxy, set it in the
+  workspace or its template. Reopen any terminals that were already open.
+
 ## [v1.18.6](https://github.com/coder/vscode-coder/releases/tag/v1.18.6) 2026-12-11
 
 ### Added

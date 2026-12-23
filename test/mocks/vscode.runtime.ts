@@ -226,6 +226,8 @@ export class CancellationTokenSource {
 const onDidChangeConfiguration = new EventEmitter<unknown>();
 const onDidChangeWorkspaceFolders = new EventEmitter<unknown>();
 const onDidChangeActiveColorTheme = new EventEmitter<unknown>();
+const onDidOpenTerminal = new EventEmitter<unknown>();
+const onDidCloseTerminal = new EventEmitter<unknown>();
 
 export const window = {
 	activeColorTheme: { kind: ColorThemeKind.Dark },
@@ -255,6 +257,17 @@ export const window = {
 	createQuickPick: vi.fn(),
 	createStatusBarItem: vi.fn(),
 	createTerminal: vi.fn(),
+	terminals: [] as unknown[],
+	onDidOpenTerminal: onDidOpenTerminal.event,
+	onDidCloseTerminal: onDidCloseTerminal.event,
+	__openTerminal: (terminal: unknown) => {
+		window.terminals = [...window.terminals, terminal];
+		onDidOpenTerminal.fire(terminal);
+	},
+	__closeTerminal: (terminal: unknown) => {
+		window.terminals = window.terminals.filter((t) => t !== terminal);
+		onDidCloseTerminal.fire(terminal);
+	},
 	createWebviewPanel: vi.fn(),
 	registerUriHandler: vi.fn(() => ({ dispose: vi.fn() })),
 };

@@ -1,0 +1,12 @@
+{
+	"name": "terminal-env",
+	"publisher": "coder-test",
+	"version": "0.0.0",
+	"description": "Gives integration tests a real terminal environment collection.",
+	"private": true,
+	"engines": {
+		"vscode": "^1.105.0"
+	},
+	"type": "commonjs",
+	"main": "./extension.js"
+}

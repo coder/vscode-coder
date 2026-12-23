@@ -14,6 +14,7 @@ const PROXY_URL = "http://proxy.example.com:3128";
 const envCollection = {
 	persistent: false,
 	replace: () => undefined,
+	delete: () => undefined,
 	clear: () => undefined,
 };
 
@@ -24,7 +25,7 @@ suite("Proxy", () => {
 		const sshEnvironment = applySshEnvironment(
 			vscode.workspace.getConfiguration(),
 			envCollection,
-			"vscode",
+			{ sessionApp: "vscode", remoteAuthority: "ssh-remote+test" },
 		);
 
 		try {
