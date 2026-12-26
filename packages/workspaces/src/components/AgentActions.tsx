@@ -28,7 +28,7 @@ export function AgentActions({
 	workspaceId: string;
 	agent: WorkspaceAgent;
 	api: WorkspaceCommands;
-}) {
+}): React.JSX.Element {
 	const target = { workspaceId, agentId: agent.id };
 	return (
 		<RowActions name={agent.name || "Unknown"} target={target} api={api}>

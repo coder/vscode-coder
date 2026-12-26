@@ -9,7 +9,10 @@ interface LogViewerProps {
 	children: ReactNode;
 }
 
-export function LogViewer({ header, children }: LogViewerProps) {
+export function LogViewer({
+	header,
+	children,
+}: LogViewerProps): React.JSX.Element {
 	const bottomRef = useFollowScroll();
 
 	return (
@@ -29,7 +32,7 @@ export function LogViewerPlaceholder({
 }: {
 	children: string;
 	error?: boolean;
-}) {
+}): React.JSX.Element {
 	return (
 		<div className={`log-viewer-empty${error ? " log-viewer-error" : ""}`}>
 			{children}

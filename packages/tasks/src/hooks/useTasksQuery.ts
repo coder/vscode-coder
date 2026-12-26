@@ -1,4 +1,8 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useQuery,
+	useQueryClient,
+	type UseQueryResult,
+} from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import {
@@ -16,7 +20,18 @@ interface UseTasksQueryOptions {
 	initialTemplates?: readonly TaskTemplate[] | null;
 }
 
-export function useTasksQuery(options?: UseTasksQueryOptions) {
+export interface UseTasksQueryResult {
+	tasksSupported: boolean;
+	tasks: readonly Task[];
+	templates: readonly TaskTemplate[];
+	refreshing: boolean;
+	error: UseQueryResult<readonly Task[] | null>["error"];
+	refetch: UseQueryResult<readonly Task[] | null>["refetch"];
+}
+
+export function useTasksQuery(
+	options?: UseTasksQueryOptions,
+): UseTasksQueryResult {
 	const api = useTasksApi();
 	const queryClient = useQueryClient();
 

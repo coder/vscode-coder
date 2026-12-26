@@ -10,6 +10,7 @@ const CONFIG_PATH = path.join(REPO_ROOT, ".oxlintrc.jsonc");
 interface Override {
 	files: string[];
 	jsPlugins?: Array<string | { name: string; specifier: string }>;
+	rules?: Record<string, unknown>;
 }
 
 const { overrides = [] } = jsonc.parse(
@@ -31,6 +32,32 @@ describe("oxlint config", () => {
 				.map((pattern) => `overrides[${index}] ${pattern}`),
 		);
 		expect(offenders).toEqual([]);
+	});
+
+	it("bans React.FC and requires explicit return types in packages", () => {
+		// The React component typing convention (packages/AGENTS.md) is only
+		// enforced by these two rules; dropping either silently reopens drift.
+		const restricted = overrides.flatMap((override) => {
+			const rule = override.rules?.["typescript/no-restricted-types"];
+			return Array.isArray(rule) && rule[0] === "error"
+				? [rule[1] as { types?: Record<string, unknown> }]
+				: [];
+		});
+		expect(restricted.length).toBeGreaterThan(0);
+		for (const banned of ["React.FC", "FC", "React.FunctionComponent"]) {
+			expect(restricted[0]?.types?.[banned]).toBeTruthy();
+		}
+
+		const boundary = overrides.flatMap((override) =>
+			override.files.includes("packages/**/*.{ts,tsx}") &&
+			Array.isArray(
+				override.rules?.["typescript/explicit-module-boundary-types"],
+			) &&
+			override.rules["typescript/explicit-module-boundary-types"][0] === "error"
+				? [override]
+				: [],
+		);
+		expect(boundary.length).toBe(1);
 	});
 
 	it("applies the storybook override to story files", () => {

@@ -28,6 +28,21 @@ export interface UseIpcOptions {
 	timeoutMs?: number;
 }
 
+export interface IpcClient {
+	request: <P, R>(
+		definition: RequestDef<P, R>,
+		...args: P extends void ? [] : [params: P]
+	) => Promise<R>;
+	command: <P>(
+		definition: CommandDef<P>,
+		...args: P extends void ? [] : [params: P]
+	) => void;
+	onNotification: <D>(
+		definition: NotificationDef<D>,
+		callback: (data: D) => void,
+	) => () => void;
+}
+
 /**
  * Hook for type-safe IPC with the extension.
  *
@@ -45,7 +60,7 @@ export interface UseIpcOptions {
  * }, []);
  * ```
  */
-export function useIpc(options: UseIpcOptions = {}) {
+export function useIpc(options: UseIpcOptions = {}): IpcClient {
 	const { timeoutMs = DEFAULT_TIMEOUT_MS } = options;
 	const pendingRequestsRef = useRef<Map<string, PendingRequest>>(new Map());
 

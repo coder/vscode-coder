@@ -7,7 +7,10 @@ interface TaskListProps {
 	onSelectTask: (taskId: string) => void;
 }
 
-export function TaskList({ tasks, onSelectTask }: TaskListProps) {
+export function TaskList({
+	tasks,
+	onSelectTask,
+}: TaskListProps): React.JSX.Element {
 	if (tasks.length === 0) {
 		return <div className="empty-task-list">No tasks yet</div>;
 	}

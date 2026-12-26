@@ -21,7 +21,11 @@ function agentStatus(agent: WorkspaceAgent): string {
 	return agent.health.healthy ? "connected" : "unhealthy";
 }
 
-export function AgentHover({ agent }: { agent: WorkspaceAgent }) {
+export function AgentHover({
+	agent,
+}: {
+	agent: WorkspaceAgent;
+}): React.JSX.Element {
 	return (
 		<RowHover
 			title={agent.name || "Unknown"}
@@ -33,7 +37,11 @@ export function AgentHover({ agent }: { agent: WorkspaceAgent }) {
 	);
 }
 
-export function AgentRow({ agent }: { agent: WorkspaceAgent }) {
+export function AgentRow({
+	agent,
+}: {
+	agent: WorkspaceAgent;
+}): React.JSX.Element {
 	return (
 		<span className="workspace-label">
 			<StatusDot status={agentStatus(agent)} />

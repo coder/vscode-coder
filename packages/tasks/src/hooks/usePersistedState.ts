@@ -10,7 +10,15 @@ export interface PersistedState {
 	historyExpanded: boolean;
 }
 
-export function usePersistedState() {
+export interface UsePersistedStateResult {
+	initialTasks: readonly Task[] | null | undefined;
+	initialTemplates: readonly TaskTemplate[] | null | undefined;
+	initialCreateExpanded: boolean;
+	initialHistoryExpanded: boolean;
+	save: (state: PersistedState) => void;
+}
+
+export function usePersistedState(): UsePersistedStateResult {
 	const [restored] = useState(() => getState<PersistedState>());
 
 	return {
@@ -18,6 +26,6 @@ export function usePersistedState() {
 		initialTemplates: restored?.templates,
 		initialCreateExpanded: restored?.createExpanded ?? true,
 		initialHistoryExpanded: restored?.historyExpanded ?? true,
-		save: (state: PersistedState) => setState(state),
+		save: (state: PersistedState): void => setState(state),
 	};
 }

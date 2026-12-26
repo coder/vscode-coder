@@ -223,7 +223,28 @@
 						"considerDefaultExhaustiveForUnions": true
 					}
 				],
-				"typescript/no-non-null-assertion": "error"
+				"typescript/no-non-null-assertion": "error",
+				"typescript/no-restricted-types": [
+					"error",
+					{
+						"types": {
+							"React.FC": "Use a plain function component, not React.FC.",
+							"FC": "Use a plain function component, not FC.",
+							"React.FunctionComponent": "Use a plain function component, not React.FunctionComponent."
+						}
+					}
+				]
+			}
+		},
+		{
+			"files": ["packages/**/*.{ts,tsx}"],
+			"rules": {
+				"typescript/explicit-module-boundary-types": [
+					"error",
+					{
+						"allowOverloadFunctions": true
+					}
+				]
 			}
 		},
 		{

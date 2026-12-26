@@ -77,7 +77,7 @@ export function WorkspacesPanel({
 }: {
 	state?: WorkspacesState;
 	api: WorkspaceCommands;
-}) {
+}): React.JSX.Element {
 	const [expandedIds, setExpandedIds] = useState<readonly string[]>([]);
 	const [selectedItemId, setSelectedItemId] = useState<string>();
 	const { inputRef: searchRef, ...search } = useWorkspaceSearch(
