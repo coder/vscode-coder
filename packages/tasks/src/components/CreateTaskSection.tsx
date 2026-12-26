@@ -16,7 +16,9 @@ interface CreateTaskSectionProps {
 	templates: readonly TaskTemplate[];
 }
 
-export function CreateTaskSection({ templates }: CreateTaskSectionProps) {
+export function CreateTaskSection({
+	templates,
+}: CreateTaskSectionProps): React.JSX.Element {
 	const api = useTasksApi();
 	const [prompt, setPrompt] = useState("");
 	const [templateId, setTemplateId] = useState(templates[0]?.id || "");

@@ -16,6 +16,7 @@ import {
 	createTreeModel,
 	ROW_HEIGHT_PX,
 	rowTooltip,
+	type TreeModel,
 	type TreeNode,
 	type TreeRowModel,
 } from "./treeModel";
@@ -96,7 +97,30 @@ function controlledIds(selection: SelectionProps): readonly string[] {
  * Where the pure modules meet React and the DOM. Events arrive delegated from
  * the container, which leaves rows as memoized presentation.
  */
-export function useTreeAdapter(options: AdapterOptions & SelectionProps) {
+export interface TreeAdapterResult {
+	readonly model: TreeModel;
+	readonly focusedId: string | undefined;
+	readonly tabStopId: string | undefined;
+	readonly hasDomFocus: boolean;
+	readonly selectedIds: ReadonlySet<string>;
+	readonly guideFlags: (row: TreeRowModel) => string;
+	readonly dispatch: (commands: readonly TreeCommand[]) => void;
+	readonly isSelectionGesture: (event: MouseEvent) => boolean;
+	readonly onFocusIn: (target: EventTarget | null) => void;
+	readonly onBlurOut: () => void;
+	readonly onClick: (event: MouseEvent<HTMLDivElement>) => void;
+	readonly onPointer: (
+		row: TreeRowModel,
+		event: MouseEvent,
+		onTwistie: boolean,
+		source: "row" | "sticky",
+	) => void;
+	readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+}
+
+export function useTreeAdapter(
+	options: AdapterOptions & SelectionProps,
+): TreeAdapterResult {
 	const { nodes, expandedIds, treeRef } = options;
 	// Explicit: memoized rows compare against these row objects, and a consumer
 	// of the published package may not run the React Compiler.
@@ -328,10 +352,10 @@ export function useTreeAdapter(options: AdapterOptions & SelectionProps) {
 						.map((id) => (view.guideOwnerIds.has(id) ? "1" : "0"))
 						.join(""),
 		dispatch,
-		isSelectionGesture: (event: MouseEvent) =>
+		isSelectionGesture: (event: MouseEvent): boolean =>
 			isSelectionGesture(event, behavior),
 		onFocusIn,
-		onBlurOut: () => {
+		onBlurOut: (): void => {
 			showHover(undefined);
 			setState((current) => treeFocusChanged(current, false));
 		},

@@ -11,5 +11,9 @@ export const queryKeys = {
 	tasks: ["tasks", "list"],
 	templates: ["tasks", "templates"],
 	details: ["tasks", "detail"],
-	taskDetail: (id: string) => ["tasks", "detail", id],
+	taskDetail: (id: string): readonly [string, string, string] => [
+		"tasks",
+		"detail",
+		id,
+	],
 };

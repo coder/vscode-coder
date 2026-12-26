@@ -13,7 +13,7 @@ interface TaskItemProps {
 	onSelect: (taskId: string) => void;
 }
 
-export function TaskItem({ task, onSelect }: TaskItemProps) {
+export function TaskItem({ task, onSelect }: TaskItemProps): React.JSX.Element {
 	const { menuItems, action } = useTaskMenuItems({ task });
 
 	const displayName = getTaskLabel(task);

@@ -15,7 +15,10 @@ interface TaskDetailViewProps {
 	onBack: () => void;
 }
 
-export function TaskDetailView({ details, onBack }: TaskDetailViewProps) {
+export function TaskDetailView({
+	details,
+	onBack,
+}: TaskDetailViewProps): React.JSX.Element {
 	const { task, logs } = details;
 
 	const starting = isWorkspaceStarting(task);

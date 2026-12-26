@@ -61,7 +61,7 @@ function chatHistoryHeader(taskLogs: TaskLogs): ReactNode {
 export function AgentChatHistory({
 	taskLogs,
 	isThinking,
-}: AgentChatHistoryProps) {
+}: AgentChatHistoryProps): React.JSX.Element {
 	const logs = taskLogs.status === "ok" ? taskLogs.logs : [];
 
 	return (

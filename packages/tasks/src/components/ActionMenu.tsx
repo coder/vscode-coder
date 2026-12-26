@@ -27,7 +27,7 @@ interface ActionMenuProps {
  * VscodeContextMenu is data-driven with { label, value, separator }[] and lacks
  * support for icons, per-item danger styling, loading spinners, and disabled states.
  */
-export function ActionMenu({ items }: ActionMenuProps) {
+export function ActionMenu({ items }: ActionMenuProps): React.JSX.Element {
 	const [isOpen, setIsOpen] = useState(false);
 	const menuRef = useRef<HTMLDivElement>(null);
 

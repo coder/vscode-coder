@@ -7,7 +7,7 @@ export function formatStatus(status: string): string {
 	return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export function StatusDot({ status }: { status: string }) {
+export function StatusDot({ status }: { status: string }): React.JSX.Element {
 	return (
 		<Icon
 			name="circle-filled"

@@ -27,7 +27,7 @@ export function PromptInput({
 	actionIcon,
 	actionLabel,
 	actionEnabled,
-}: PromptInputProps) {
+}: PromptInputProps): React.JSX.Element {
 	return (
 		<div className="prompt-input-container">
 			<textarea

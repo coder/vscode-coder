@@ -1,6 +1,6 @@
 import { isStableTask, type Task, type TaskDetails } from "@repo/shared";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 
 import {
 	TASK_ACTIVE_INTERVAL_MS,
@@ -10,7 +10,14 @@ import {
 
 import { useTasksApi } from "./useTasksApi";
 
-export function useSelectedTask(tasks: readonly Task[]) {
+export interface UseSelectedTaskResult {
+	selectedTask: TaskDetails | null;
+	isLoadingDetails: boolean;
+	selectTask: Dispatch<SetStateAction<string | null>>;
+	deselectTask: () => void;
+}
+
+export function useSelectedTask(tasks: readonly Task[]): UseSelectedTaskResult {
 	const api = useTasksApi();
 	const queryClient = useQueryClient();
 	const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);

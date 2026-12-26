@@ -11,7 +11,7 @@ const MAX_FLEX_RATIO = 0.5;
 export function useScrollableHeight(
 	hostRef: RefObject<HTMLElement | null>,
 	scrollRef: RefObject<HTMLElement | null>,
-) {
+): void {
 	useEffect(() => {
 		const host = hostRef.current;
 		const scroll = scrollRef.current;

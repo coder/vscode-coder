@@ -4,7 +4,7 @@ import { StatePanel } from "./StatePanel";
 
 const DOCS_URL = "https://coder.com/docs/tasks";
 
-export function NotSupportedState() {
+export function NotSupportedState(): React.JSX.Element {
 	return (
 		<StatePanel
 			icon={<VscodeIcon name="warning" />}
