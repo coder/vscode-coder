@@ -36,28 +36,41 @@ describe("oxlint config", () => {
 
 	it("bans React.FC and requires explicit return types in packages", () => {
 		// The React component typing convention (packages/AGENTS.md) is only
-		// enforced by these two rules; dropping either silently reopens drift.
+		// enforced by these two rules; dropping either, narrowing its scope,
+		// or weakening its options silently reopens drift.
 		const restricted = overrides.flatMap((override) => {
 			const rule = override.rules?.["typescript/no-restricted-types"];
-			return Array.isArray(rule) && rule[0] === "error"
-				? [rule[1] as { types?: Record<string, unknown> }]
-				: [];
+			return Array.isArray(rule) && rule[0] === "error" ? [override] : [];
 		});
-		expect(restricted.length).toBeGreaterThan(0);
+		expect(restricted).toHaveLength(1);
+		expect(restricted[0]?.files).toEqual([
+			"**/*.ts",
+			"**/*.tsx",
+			"**/*.mts",
+			"**/*.cts",
+		]);
+		const types = (
+			restricted[0]?.rules?.["typescript/no-restricted-types"] as
+				| [unknown, { types?: Record<string, unknown> }]
+				| undefined
+		)?.[1]?.types;
 		for (const banned of ["React.FC", "FC", "React.FunctionComponent"]) {
-			expect(restricted[0]?.types?.[banned]).toBeTruthy();
+			expect(types?.[banned]).toBeTruthy();
 		}
 
-		const boundary = overrides.flatMap((override) =>
-			override.files.includes("packages/**/*.{ts,tsx}") &&
-			Array.isArray(
-				override.rules?.["typescript/explicit-module-boundary-types"],
-			) &&
-			override.rules["typescript/explicit-module-boundary-types"][0] === "error"
-				? [override]
-				: [],
-		);
-		expect(boundary.length).toBe(1);
+		const boundary = overrides.flatMap((override) => {
+			const rule =
+				override.rules?.["typescript/explicit-module-boundary-types"];
+			return Array.isArray(rule) && rule[0] === "error" ? [override] : [];
+		});
+		expect(boundary).toHaveLength(1);
+		expect(boundary[0]?.files).toEqual(["packages/**/*.{ts,tsx}"]);
+		const options = (
+			boundary[0]?.rules?.["typescript/explicit-module-boundary-types"] as
+				| [unknown, { allowOverloadFunctions?: boolean }]
+				| undefined
+		)?.[1];
+		expect(options?.allowOverloadFunctions).toBe(true);
 	});
 
 	it("applies the storybook override to story files", () => {

@@ -364,5 +364,3 @@ export function useTreeAdapter(
 		onKeyDown,
 	};
 }
-
-export type TreeAdapter = ReturnType<typeof useTreeAdapter>;
