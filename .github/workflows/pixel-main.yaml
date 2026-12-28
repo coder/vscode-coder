@@ -12,7 +12,7 @@ on:
 permissions:
   contents: read
 
-cache-mode: read
+cache-mode: write
 
 jobs:
   snapshot:
@@ -20,6 +20,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     if: github.repository_owner == 'coder'
+    permissions:
+      contents: read
+      id-token: write # Proves to Pixel that this is a push to main.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,11 +30,43 @@ jobs:
       - name: Setup pnpm, Node.js, and dependencies
         uses: ./.github/actions/pnpm-setup
 
+      # Exclude only paths that can never affect a story; anything new counts.
+      - name: Check for visual changes
+        id: changes
+        if: github.event_name == 'push'
+        continue-on-error: true
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          predicate-quantifier: every
+          filters: |
+            visual: ["**", "!src/**", "!test/**", "!docs/**", "!*.md"]
+
+      # Reuses the previous main build. If Pixel can't confirm, snapshot as usual.
+      - name: Inherit Pixel baseline
+        id: inherit
+        if: steps.changes.outputs.visual == 'false'
+        continue-on-error: true
+        run: pnpm exec pixel-storybook inherit --inputs-unchanged
+        env:
+          PIXEL_KEY: ${{ secrets.PIXEL_KEY }}
+
       - name: Install Chromium
+        id: chromium
+        if: steps.inherit.outcome != 'success' || steps.inherit.outputs.inherited != 'true'
         uses: ./.github/actions/playwright-chromium
+
+      - name: Restore Pixel snapshots
+        if: steps.chromium.outcome == 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pixel-storybook
+          key: pixel-storybook-${{ github.event.before }}
+          restore-keys: pixel-storybook-
 
       # Builds the Storybook (buildCommand in pixel.jsonc) and snapshots it.
       - name: Snapshot
+        id: snapshot
+        if: steps.chromium.outcome == 'success'
         run: pnpm exec pixel-storybook
         env:
           PIXEL_KEY: ${{ secrets.PIXEL_KEY }}
@@ -39,3 +74,12 @@ jobs:
           PIXEL_GITHUB_JOB_ID: ${{ job.check_run_id }}
           # Auto-approve on mainline to avoid blocking CI after squash merges.
           PIXEL_AUTO_REVIEW: ${{ github.ref == 'refs/heads/main' }}
+          PIXEL_CACHE_MODE: reuse
+          PIXEL_CACHE_DIR: ${{ runner.temp }}/pixel-storybook
+
+      - name: Save Pixel snapshots
+        if: steps.snapshot.outcome == 'success' && github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pixel-storybook
+          key: pixel-storybook-${{ github.sha }}

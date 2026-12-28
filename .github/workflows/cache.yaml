@@ -10,7 +10,7 @@ on:
 permissions:
   contents: read
 
-# The only workflow that saves caches.
+# Other workflows only restore these caches.
 cache-mode: write
 
 jobs:

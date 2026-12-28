@@ -43,7 +43,7 @@
 		"package:prerelease": "pnpm build:production && vsce package --pre-release --no-dependencies",
 		"storybook": "storybook dev -p 6006 --config-dir .storybook",
 		"storybook:build": "storybook build --config-dir .storybook",
-		"storybook:ci": "storybook build --test --config-dir .storybook",
+		"storybook:ci": "storybook build --test --stats-json storybook-static --config-dir .storybook",
 		"sync:coder": "node vendor/coder/sync.mjs",
 		"sync:vscode-themes": "node .storybook/themes/sync.mjs",
 		"test": "cross-env CI=true ELECTRON_RUN_AS_NODE=1 electron node_modules/vitest/vitest.mjs",
@@ -872,7 +872,7 @@
 		"zod": "^4.6.7"
 	},
 	"devDependencies": {
-		"@coder/pixel-storybook": "0.4.0-canary.20261218.999fc1f",
+		"@coder/pixel-storybook": "0.4.0-canary.20261228.3510b58",
 		"@eslint-react/eslint-plugin": "^5.30.9",
 		"@eslint/markdown": "^9.0.0",
 		"@repo/mocks": "workspace:*",
