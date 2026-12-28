@@ -37,8 +37,8 @@ everything in `.gitignore`.
 
 ## TypeScript Version
 
-TypeScript 7 has no programmatic API yet, so `typescript-eslint` cannot load
-against it. The two run side-by-side, following the
+`typescript-eslint` still needs TypeScript 6 installed as `typescript`, even with
+its experimental TypeScript 7.1 backends. The two run side-by-side, following the
 [official guidance](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/):
 
 - `typescript` is aliased to `@typescript/typescript6`: the 6.0 API that
@@ -46,8 +46,9 @@ against it. The two run side-by-side, following the
 - `@typescript/native` is aliased to `typescript@^7`: the `tsc` binary used by
   `pnpm typecheck` and editors.
 
-When TypeScript 7 ships an API, drop `@typescript/native` and point `typescript`
-back at a single version.
+When `typescript-eslint` accepts TypeScript 7 as `typescript`, drop
+`@typescript/native`, point `typescript` back at a single version, and port
+`test/unit/oauthScopeProbes.test.ts` to the TypeScript 7 API.
 
 ## Node.js Version
 

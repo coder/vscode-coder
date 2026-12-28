@@ -4,15 +4,15 @@ packages:
 catalog:
   "@base-ui/react": ^1.10.0
   "@rolldown/plugin-babel": ^0.3.2
-  "@storybook/addon-a11y": ^11.0.7
-  "@storybook/addon-docs": ^11.0.7
-  "@storybook/react-vite": ^11.0.7
-  "@tanstack/react-query": ^5.108.9
+  "@storybook/addon-a11y": ^11.1.2
+  "@storybook/addon-docs": ^11.1.2
+  "@storybook/react-vite": ^11.1.2
+  "@tanstack/react-query": ^5.109.0
   "@testing-library/user-event": ^14.6.15
   "@types/react": ^19.3.4
   "@types/react-dom": ^19.3.0
   "@types/vscode-webview": ^1.57.5
-  "@vitejs/plugin-react": ^6.3.1
+  "@vitejs/plugin-react": ^6.4.0
   "@vscode-elements/react-elements": ^2.4.0
   "@vscode/codicons": 0.0.46-24
   babel-plugin-react-compiler: ^1.0.0
@@ -20,13 +20,13 @@ catalog:
   react: ^19.3.1
   react-dom: ^19.3.1
   react-fast-compare: ^3.2.4
-  storybook: ^11.0.7
-  storybook-addon-pseudo-states: ^11.0.7
+  storybook: ^11.1.2
+  storybook-addon-pseudo-states: ^11.1.2
   # typescript stays on the 6.0 API for typescript-eslint and the compiler API in
   # test/unit/oauthScopeProbes.test.ts; TypeScript 7 runs `tsc`.
   # https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/
   typescript: npm:@typescript/typescript6@^6.0.2
-  vite: ^8.4.4
+  vite: ^8.4.6
 
 catalogMode: strict
 
@@ -36,8 +36,6 @@ allowBuilds:
   bufferutil: false
   electron: true
   esbuild: true
-  keytar: false
-  odiff-bin: true
   unrs-resolver: true
   utf-8-validate: false
 
