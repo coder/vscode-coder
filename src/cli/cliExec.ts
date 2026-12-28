@@ -6,7 +6,6 @@ import * as vscode from "vscode";
 import { validateAgentName, validateIdentifier } from "../common/validation";
 import { isAbortError } from "../error/abort";
 import { toError } from "../error/normalize";
-import { type CliFeatureSet } from "../featureSet";
 import {
 	type CliAuth,
 	getCliProcessEnv,
@@ -183,7 +182,7 @@ export interface AppStatusTarget {
  * let the deployment run local code.
  */
 export function openAppStatusTerminal(
-	env: CliEnv & { featureSet: CliFeatureSet },
+	env: CliEnv,
 	app: AppStatusTarget & { readonly command: string },
 ): void {
 	const owner = validateIdentifier(app.workspaceOwner, "workspace owner");
@@ -192,7 +191,7 @@ export function openAppStatusTerminal(
 	const args = [
 		...getGlobalFlags(env.configs, env.auth),
 		"ssh",
-		...(env.featureSet.sshTty ? ["--tty"] : []),
+		"--tty",
 		"--",
 		`${owner}/${workspace}.${agent}`,
 		app.command,

@@ -146,7 +146,7 @@ describe("CliCredentialManager", () => {
 		vi.stubEnv("CODER_CONFIG_DIR", undefined);
 		// Linux: keyring unsupported, so the extension directory is used.
 		vi.mocked(os.platform).mockReturnValue("linux");
-		vi.mocked(cliExec.version).mockResolvedValue("2.32.0");
+		vi.mocked(cliExec.version).mockResolvedValue("2.34.0");
 	});
 
 	afterEach(() => {
@@ -205,13 +205,13 @@ describe("CliCredentialManager", () => {
 	describe("storeToken", () => {
 		it("rejects an unsupported CLI before writing credentials", async () => {
 			stubExecFile();
-			vi.mocked(cliExec.version).mockResolvedValue("2.28.9");
+			vi.mocked(cliExec.version).mockResolvedValue("2.33.11");
 			const { manager } = setup();
 
 			await expect(
 				manager.storeToken(TEST_URL, "token", configs),
 			).rejects.toThrow(
-				"Your Coder CLI is version 2.28.9. This extension requires Coder CLI 2.29.0 or newer. Upgrade your CLI to continue.",
+				"Your Coder CLI is version 2.33.11. This extension requires Coder CLI 2.34.0 or newer. Upgrade your CLI to continue.",
 			);
 			expect(execFile).not.toHaveBeenCalled();
 		});
@@ -372,21 +372,12 @@ describe("CliCredentialManager", () => {
 
 			expect(await manager.readToken(TEST_URL, configs)).toBeUndefined();
 		});
-
-		it("returns undefined below CLI 2.32 without running the CLI", async () => {
-			vi.mocked(cliExec.version).mockResolvedValue("2.31.0");
-			const { manager } = setup();
-
-			expect(await manager.readToken(TEST_URL, configs)).toBeUndefined();
-			expect(execFile).not.toHaveBeenCalled();
-		});
 	});
 
 	describe("holdsToken", () => {
 		interface HoldsTokenCase {
 			scenario: string;
 			platform: NodeJS.Platform;
-			version?: string;
 			cliToken?: string;
 			expected: boolean;
 		}
@@ -404,23 +395,10 @@ describe("CliCredentialManager", () => {
 				cliToken: "other",
 				expected: false,
 			},
-			{
-				scenario: "the CLI store below 2.32, which cannot be read",
-				platform: "darwin",
-				version: "2.31.0",
-				cliToken: "other",
-				expected: true,
-			},
 		])(
 			"is $expected for $scenario",
-			async ({
-				platform,
-				version = "2.32.0",
-				cliToken = "my-token",
-				expected,
-			}) => {
+			async ({ platform, cliToken = "my-token", expected }) => {
 				vi.mocked(os.platform).mockReturnValue(platform);
-				vi.mocked(cliExec.version).mockResolvedValue(version);
 				stubExecFile({ token: cliToken });
 
 				expect(

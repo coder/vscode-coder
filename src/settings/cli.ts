@@ -159,7 +159,7 @@ export function isKeyringEnabled(
 	return isKeyringSupported() && configs.get<boolean>("coder.useKeyring", true);
 }
 
-/** True when settings allow the CLI's own store: the keyring is on or a user config directory is set. `resolveCliAuth` adds the CLI version gates. */
+/** True when settings allow the CLI's own store: the keyring is on or a user config directory is set. `resolveCliAuth` adds the CLI version gate. */
 export function mayUseCliStore(
 	configs: Pick<WorkspaceConfiguration, "get">,
 ): boolean {
@@ -174,10 +174,8 @@ export function resolveCliAuth(
 	configDir: string,
 ): CliAuth {
 	const useKeyring = shouldUseKeyring(configs, featureSet, url);
-	// A user directory is honored on 2.32+, where the CLI reports its token.
-	const userDir = hasUserConfigDir(configs) && featureSet.tokenRead;
 	const common = { url, refuseRedirects: featureSet.allowRedirectsFlag };
-	if (useKeyring || userDir) {
+	if (useKeyring || hasUserConfigDir(configs)) {
 		return { ...common, store: "cli", useKeyring };
 	}
 	return { ...common, store: "extension", configDir, useKeyring };

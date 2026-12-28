@@ -126,7 +126,7 @@ function createTestContext(telemetry?: TelemetryService) {
 	mockAdapter.mockImplementation(mockAxiosAdapterImpl);
 	vi.mocked(getHeaders).mockResolvedValue({});
 	vi.mocked(maybeAskAuthMethod).mockResolvedValue("legacy");
-	mockGetBuildInfo.mockResolvedValue({ version: "2.29.0" });
+	mockGetBuildInfo.mockResolvedValue({ version: "2.34.0" });
 
 	const config = new MockConfigurationProvider();
 	// MockUserInteraction sets up vscode.window dialogs and input boxes
@@ -257,7 +257,7 @@ function createSignInTestContext(
 }
 
 describe("LoginCoordinator", () => {
-	it.each(["2.28.9", "2.29.0-rc.1"])(
+	it.each(["2.33.11", "2.34.0-rc.1"])(
 		"rejects server %s before authentication or credential persistence",
 		async (version) => {
 			const {
@@ -282,7 +282,7 @@ describe("LoginCoordinator", () => {
 			expect(vscode.window.showErrorMessage).toHaveBeenCalledWith(
 				"Failed to log in to Coder server",
 				expect.objectContaining({
-					detail: `Your Coder server is version ${version}. This extension requires Coder server 2.29.0 or newer. Upgrade your deployment to continue.`,
+					detail: `Your Coder server is version ${version}. This extension requires Coder server 2.34.0 or newer. Upgrade your deployment to continue.`,
 					modal: true,
 				}),
 			);
@@ -297,7 +297,7 @@ describe("LoginCoordinator", () => {
 	);
 
 	describe("token authentication", () => {
-		it.each(["2.29.0", "0.0.0-devel+abc123"])(
+		it.each(["2.34.0", "0.0.0-devel+abc123"])(
 			"authenticates with a stored token on server %s",
 			async (version) => {
 				const { secretsManager, coordinator, mockSuccessfulAuth } =

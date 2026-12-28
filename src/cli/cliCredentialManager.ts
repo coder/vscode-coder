@@ -5,7 +5,7 @@ import * as semver from "semver";
 
 import { toSafeHost } from "../common/url";
 import { isAbortError } from "../error/abort";
-import { cliFeatureSet, type CliFeatureSet } from "../featureSet";
+import { cliFeatureSet } from "../featureSet";
 import {
 	categorizeCredentialError,
 	CredentialCliError,
@@ -39,7 +39,6 @@ const warnedSessionPaths = new Set<string>();
 
 interface ResolvedCli {
 	binPath: string;
-	featureSet: CliFeatureSet;
 	auth: CliAuth;
 	flags: string[];
 }
@@ -100,7 +99,7 @@ export class CliCredentialManager {
 		});
 	}
 
-	/** Reads the CLI's token via `coder login token` (CLI 2.32+). Undefined on any failure. */
+	/** Reads the CLI's token via `coder login token`. Undefined on any failure. */
 	public async readToken(
 		url: string,
 		configs: Pick<WorkspaceConfiguration, "get">,
@@ -109,9 +108,6 @@ export class CliCredentialManager {
 		try {
 			const cli = await this.resolveCli(url, configs);
 			if (!cli) {
-				return undefined;
-			}
-			if (!cli.featureSet.tokenRead) {
 				return undefined;
 			}
 			return await this.cliToken(cli, options?.signal);
@@ -137,10 +133,7 @@ export class CliCredentialManager {
 		);
 	}
 
-	/**
-	 * True when the CLI's own store holds `token`. Below CLI 2.32 the token
-	 * cannot be read back, so the CLI's store counts as holding it. False without a working CLI.
-	 */
+	/** True when the CLI's own store holds `token`. False without a working CLI. */
 	public async holdsToken(
 		url: string,
 		token: string,
@@ -152,10 +145,7 @@ export class CliCredentialManager {
 			if (cli?.auth.store !== "cli") {
 				return false;
 			}
-			return (
-				!cli.featureSet.tokenRead ||
-				(await this.cliToken(cli, options?.signal)) === token
-			);
+			return (await this.cliToken(cli, options?.signal)) === token;
 		} catch (error) {
 			this.logger.warn("Could not read the CLI session:", error);
 			return false;
@@ -236,7 +226,7 @@ export class CliCredentialManager {
 		const featureSet = cliFeatureSet(semver.parse(await version(binPath)));
 		const configDir = this.pathResolver.getGlobalConfigDir(toSafeHost(url));
 		const auth = resolveCliAuth(configs, featureSet, url, configDir);
-		return { binPath, featureSet, auth, flags: getGlobalFlags(configs, auth) };
+		return { binPath, auth, flags: getGlobalFlags(configs, auth) };
 	}
 
 	/** Runs a subcommand with a 60s timeout. Failures become `CredentialCliError`; aborts pass through. */

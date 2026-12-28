@@ -13,16 +13,11 @@ export interface Announcement {
 	readonly backgroundColor?: string;
 }
 
-/**
- * Falls back to the deprecated service_banner only when announcement_banners
- * is absent, not merely empty. Duplicate messages collapse into one.
- */
+/** Tolerates missing announcement_banners. Duplicate messages collapse into one. */
 export function normalizeBanners(
 	appearance: AppearanceConfig,
 ): readonly Announcement[] {
-	const banners = appearance.announcement_banners ?? [
-		appearance.service_banner,
-	];
+	const banners = appearance.announcement_banners ?? [];
 	const announcements = banners
 		.map((banner) => toAnnouncement(banner))
 		.filter((banner): banner is Announcement => banner !== undefined);

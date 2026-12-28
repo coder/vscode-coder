@@ -440,10 +440,10 @@ describe("cliConfig", () => {
 
 		it.each<ResolveCliAuthCase>([
 			{
-				scenario: "uses the CLI store when keyring is enabled on 2.29+",
+				scenario: "uses the CLI store when keyring is enabled",
 				platform: "darwin",
 				override: "none",
-				version: "2.29.0",
+				version: "2.34.0",
 				expected: ["--verbose", ...CLI_FLAGS, "--use-keyring=true"],
 			},
 			{
@@ -462,14 +462,14 @@ describe("cliConfig", () => {
 				scenario: "uses the extension directory when keyring is unsupported",
 				platform: "linux",
 				override: "none",
-				version: "2.29.0",
+				version: "2.34.0",
 				expected: ["--verbose", ...EXTENSION_FLAGS, "--use-keyring=false"],
 			},
 			{
-				scenario: "honors a globalFlags --global-config on 2.32+",
+				scenario: "honors a globalFlags --global-config",
 				platform: "darwin",
 				override: "flag",
-				version: "2.32.0",
+				version: "2.34.0",
 				expected: [
 					"--verbose",
 					`--global-config=${USER_DIR}`,
@@ -478,39 +478,23 @@ describe("cliConfig", () => {
 				],
 			},
 			{
-				scenario: "honors CODER_CONFIG_DIR on 2.32+ by emitting no directory",
+				scenario: "honors CODER_CONFIG_DIR by emitting no directory",
 				platform: "darwin",
 				override: "env",
-				version: "2.32.0",
+				version: "2.34.0",
 				expected: ["--verbose", ...CLI_FLAGS, "--use-keyring=true"],
 			},
 			{
 				scenario: "honors a globalFlags --global-config with keyring disabled",
 				platform: "linux",
 				override: "flag",
-				version: "2.32.0",
+				version: "2.34.0",
 				expected: [
 					"--verbose",
 					`--global-config=${USER_DIR}`,
 					...CLI_FLAGS,
 					"--use-keyring=false",
 				],
-			},
-			{
-				scenario:
-					"keeps the extension directory over a user directory below 2.32",
-				platform: "linux",
-				override: "flag",
-				version: "2.31.0",
-				expected: ["--verbose", ...EXTENSION_FLAGS, "--use-keyring=false"],
-			},
-			{
-				scenario:
-					"keeps the extension directory over CODER_CONFIG_DIR below 2.32",
-				platform: "linux",
-				override: "env",
-				version: "2.31.0",
-				expected: ["--verbose", ...EXTENSION_FLAGS, "--use-keyring=false"],
 			},
 		])("$scenario", ({ platform, override, version, expected }) => {
 			vi.mocked(os.platform).mockReturnValue(platform);

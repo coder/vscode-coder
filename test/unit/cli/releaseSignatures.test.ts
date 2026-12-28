@@ -36,21 +36,21 @@ describe("ReleaseSignatures", () => {
 			binName,
 		);
 
-	it.each(["2.29.0", "2.29.0+abc123"])(
+	it.each(["2.34.0", "2.34.0+abc123"])(
 		"finds the signature of the release for %s",
 		async (version) => {
 			const signatures = await readSignatures();
 			expect(await find(version, "coder-linux-amd64")).toBe(
-				signatures["2.29.0"]["coder-linux-amd64"],
+				signatures["2.34.0"]["coder-linux-amd64"],
 			);
 		},
 	);
 
 	it.each([
 		["0.0.1", "coder-linux-amd64"],
-		["2.29.0", "coder-plan9-amd64"],
-		["2.29.0-devel+abc123", "coder-linux-amd64"],
-		["2.33.0-rc.1", "coder-linux-amd64"],
+		["2.34.0", "coder-plan9-amd64"],
+		["2.34.0-devel+abc123", "coder-linux-amd64"],
+		["2.34.0-rc.1", "coder-linux-amd64"],
 	])("finds no signature for %s %s", async (version, binName) => {
 		expect(await find(version, binName)).toBeUndefined();
 	});

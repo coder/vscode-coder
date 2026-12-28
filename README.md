@@ -38,8 +38,8 @@ The Coder Remote extension connects your editor to
 
 | Component    | Minimum supported version |
 | ------------ | ------------------------- |
-| Coder server | 2.29.0                    |
-| Coder CLI    | 2.29.0                    |
+| Coder server | 2.34.0                    |
+| Coder CLI    | 2.34.0                    |
 
 The server minimum is checked at login and during CLI resolution. Known CLI
 versions below the minimum are rejected; unknown versions use baseline

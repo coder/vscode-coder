@@ -77,11 +77,8 @@ describe("normalizeBanners", () => {
 		]);
 	});
 
-	it("falls back to the service banner on older deployments", () => {
+	it("tolerates missing announcement banners", () => {
 		expect(normalizeBanners({} as AppearanceConfig)).toEqual([]);
-		expect(
-			normalizeBanners({ service_banner: banner() } as AppearanceConfig),
-		).toMatchObject([{ message: "Maintenance tonight" }]);
 	});
 
 	it("keys follow the message and survive reordering", () => {
