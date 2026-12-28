@@ -74,6 +74,7 @@ Some dependencies are not directly used in the source but are required anyway.
 - `bufferutil` and `utf-8-validate` are peer dependencies of `ws`. Their source
   builds are off, so Windows on ARM64 uses their JavaScript fallback.
 - `ua-parser-js` and `dayjs` are used by the Coder API client.
+- `ovsx` sets the version that the release workflow installs, like `@vscode/vsce`.
 
 The Coder API client is vendored from coder/coder into `vendor/coder/site`. To
 update it, set `CODER_COMMIT` in `vendor/coder/sync.mjs` to a release commit
