@@ -20,6 +20,8 @@ export const CODER_COMMAND_IDS = [
 	"coder.openInAgentsWindow",
 	"coder.openAppStatus",
 	"coder.workspace.update",
+	"coder.workspace.showTopProcesses",
+	"coder.workspace.restart",
 	"coder.createWorkspace",
 	"coder.navigateToWorkspace",
 	"coder.navigateToWorkspaceSettings",

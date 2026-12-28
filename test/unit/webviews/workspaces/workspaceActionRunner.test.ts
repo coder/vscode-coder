@@ -12,13 +12,18 @@ import {
 	startWorkspaceViaApi,
 	updateWorkspaceViaApi,
 } from "@/api/workspace";
+import { MementoManager } from "@/storage/mementoManager";
 import { WorkspaceActionRunner } from "@/webviews/workspaces/workspaceActionRunner";
 
 import { workspace } from "@repo/mocks";
 
 import { createTestCoderApi } from "../../../mocks/coderApi";
 import { createTelemetryHarness } from "../../../mocks/telemetry";
-import { createMockLogger, TestSessionStore } from "../../../mocks/testHelpers";
+import {
+	createMockLogger,
+	InMemoryMemento,
+	TestSessionStore,
+} from "../../../mocks/testHelpers";
 
 import type {
 	Workspace,
@@ -74,10 +79,12 @@ function setup(latest: Workspace, warningChoice?: string) {
 		workspace: undefined as Workspace | undefined,
 		updateWorkspace: vi.fn(() => Promise.resolve()),
 	};
+	const mementoManager = new MementoManager(new InMemoryMemento());
 	const runner = new WorkspaceActionRunner(
 		createTestCoderApi({ overrides: client }),
 		session,
 		connected,
+		mementoManager,
 		service,
 		createMockLogger(),
 	);
@@ -91,7 +98,15 @@ function setup(latest: Workspace, warningChoice?: string) {
 		restart: vi.mocked(restartWorkspace).mock.calls.length,
 		update: vi.mocked(updateWorkspaceViaApi).mock.calls.length,
 	});
-	return { runner, client, connected, session, triggered, writes };
+	return {
+		runner,
+		client,
+		connected,
+		session,
+		mementoManager,
+		triggered,
+		writes,
+	};
 }
 
 const NO_WRITES = { post: 0, build: 0, start: 0, restart: 0, update: 0 };
@@ -185,6 +200,45 @@ describe("WorkspaceActionRunner", () => {
 		expect(connected.updateWorkspace).toHaveBeenCalledOnce();
 		expect(client.getWorkspace).not.toHaveBeenCalled();
 	});
+
+	it.each([
+		["v2.36.0", false, { on_success: { transition: "start" } }, "restart"],
+		["v2.36.0", true, {}, "start"],
+		["v2.35.0", false, {}, "start"],
+	] as const)(
+		"restarts the connected workspace on %s (outdated: %s) by queueing a stop, then reloading",
+		async (version, outdated, followUp, mode) => {
+			const latest = withStatus("running", outdated);
+			const h = setup(latest, "Restart");
+			h.connected.workspace = latest;
+			h.client.getBuildInfo.mockResolvedValue({ version } as never);
+			h.client.postWorkspaceBuild.mockResolvedValue({
+				...latest.latest_build,
+				transition: "stop",
+			});
+
+			// A reload ends this window, so nothing after it is sure to run.
+			let recorded = 0;
+			vi.mocked(vscode.commands.executeCommand).mockImplementationOnce(() => {
+				recorded = h.triggered("restart").length;
+				return Promise.resolve();
+			});
+
+			await h.runner.run(latest, "restart");
+
+			expect(recorded).toBe(1);
+			expect(h.client.postWorkspaceBuild).toHaveBeenCalledWith(latest.id, {
+				transition: "stop",
+				...followUp,
+				reason: "vscode_connection",
+			});
+			expect(await h.mementoManager.getAndClearStartupMode()).toBe(mode);
+			expect(vscode.commands.executeCommand).toHaveBeenCalledWith(
+				"workbench.action.reloadWindow",
+			);
+			expect(h.writes()).toEqual({ ...NO_WRITES, post: 1 });
+		},
+	);
 
 	it.each([
 		["starting becomes restarting during confirmation", false],
