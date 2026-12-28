@@ -919,6 +919,7 @@
 		"eslint-plugin-storybook": "^11.0.7",
 		"jsdom": "^31.3.0",
 		"memfs": "^4.80.1",
+		"ovsx": "^1.5.0",
 		"oxfmt": "^0.83.0",
 		"oxlint": "^1.98.0",
 		"oxlint-plugin-eslint": "^1.98.0",

@@ -13,6 +13,8 @@ const STEP_QUERIES = {
 	tag: '.jobs.approve.steps[] | select(.id == "check").run',
 	verify: '.jobs.verify.steps[] | select(.id == "verify").run',
 };
+// Made up, so upgrading the tools never touches this test.
+const LOCKED_VERSIONS = { vsce: "1.2.3", ovsx: "4.5.6" };
 // Keeps the developer's Git config, such as commit signing, out of the scratch repository.
 const ENV = {
 	...process.env,
@@ -314,8 +316,11 @@ importers:
   .:
     devDependencies:
       '@vscode/vsce':
-        specifier: ^4.1.1
-        version: 4.1.1(supports-color@8.1.1)
+        specifier: ^${LOCKED_VERSIONS.vsce}
+        version: ${LOCKED_VERSIONS.vsce}(supports-color@8.1.1)
+      ovsx:
+        specifier: ^${LOCKED_VERSIONS.ovsx}
+        version: ${LOCKED_VERSIONS.ovsx}(supports-color@8.1.1)
 `,
 			);
 		});
@@ -371,11 +376,15 @@ importers:
 			});
 		}
 
-		it("passes main's vsce version on for a matching VSIX", () => {
+		it("passes main's tool versions on for a matching VSIX", () => {
 			packVsix(stable);
 			expect(run("verify", stable)).toMatchObject({
 				status: 0,
-				outputs: "vsix=coder-remote-1.0.2.vsix\nvsce-version=4.1.1",
+				outputs: [
+					"vsix=coder-remote-1.0.2.vsix",
+					`vsce-version=${LOCKED_VERSIONS.vsce}`,
+					`ovsx-version=${LOCKED_VERSIONS.ovsx}`,
+				].join("\n"),
 			});
 		});
 
