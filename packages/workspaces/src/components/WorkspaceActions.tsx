@@ -97,7 +97,7 @@ export function WorkspaceActions({
 		WorkspaceCommands,
 		"openWorkspace" | "viewInDashboard" | "runWorkspaceAction"
 	>;
-}) {
+}): React.JSX.Element {
 	return (
 		<RowActions
 			name={workspace.name || "Unknown"}

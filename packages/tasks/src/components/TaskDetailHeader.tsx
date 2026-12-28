@@ -12,7 +12,10 @@ interface TaskDetailHeaderProps {
 	onBack: () => void;
 }
 
-export function TaskDetailHeader({ task, onBack }: TaskDetailHeaderProps) {
+export function TaskDetailHeader({
+	task,
+	onBack,
+}: TaskDetailHeaderProps): React.JSX.Element {
 	const label = getTaskLabel(task);
 	const { menuItems, action } = useTaskMenuItems({ task });
 	const loadingAction = getActionLabel(action);

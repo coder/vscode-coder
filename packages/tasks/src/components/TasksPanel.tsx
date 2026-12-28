@@ -35,7 +35,7 @@ export function TasksPanel({
 	tasks,
 	templates,
 	persisted: { initialCreateExpanded, initialHistoryExpanded, save },
-}: TasksPanelProps) {
+}: TasksPanelProps): React.JSX.Element {
 	const { selectedTask, isLoadingDetails, selectTask, deselectTask } =
 		useSelectedTask(tasks);
 

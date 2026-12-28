@@ -52,7 +52,9 @@ interface TaskMessageInputProps {
 	task: Task;
 }
 
-export function TaskMessageInput({ task }: TaskMessageInputProps) {
+export function TaskMessageInput({
+	task,
+}: TaskMessageInputProps): React.JSX.Element {
 	const api = useTasksApi();
 	const [message, setMessage] = useState("");
 

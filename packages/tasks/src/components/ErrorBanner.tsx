@@ -8,7 +8,7 @@ interface ErrorBannerProps {
 	task: Task;
 }
 
-export function ErrorBanner({ task }: ErrorBannerProps) {
+export function ErrorBanner({ task }: ErrorBannerProps): React.JSX.Element {
 	const api = useTasksApi();
 	const message = task.current_state?.message || "Task failed";
 

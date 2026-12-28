@@ -26,6 +26,8 @@ reading or writing refs during render, no mutating props, state or rendered
 values, hooks called unconditionally. A component that breaks them silently
 loses its memoization.
 
+- Annotate component return types as `React.JSX.Element`, or `ReactNode`
+  only when the component can return `null` or other non-element nodes.
 - Put parameter defaults that read another prop
   (`focused = adapter?.focusedId === row.node.id`) in the body.
 - `useMemo` / `useCallback` are rarely needed; when kept they must list every

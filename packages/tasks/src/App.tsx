@@ -4,7 +4,7 @@ import { TasksPanel } from "./components/TasksPanel";
 import { usePersistedState } from "./hooks/usePersistedState";
 import { useTasksQuery } from "./hooks/useTasksQuery";
 
-export default function App() {
+export default function App(): React.JSX.Element {
 	const persisted = usePersistedState();
 	const { tasksSupported, tasks, templates, refreshing, error, refetch } =
 		useTasksQuery({

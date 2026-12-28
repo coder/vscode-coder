@@ -32,9 +32,9 @@ export function setLogger(logger: Logger): void {
 }
 
 // Convenience exports for direct use
-export const logger = {
-	debug: (...args: unknown[]) => currentLogger.debug(...args),
-	info: (...args: unknown[]) => currentLogger.info(...args),
-	warn: (...args: unknown[]) => currentLogger.warn(...args),
-	error: (...args: unknown[]) => currentLogger.error(...args),
+export const logger: Logger = {
+	debug: (...args: unknown[]): void => currentLogger.debug(...args),
+	info: (...args: unknown[]): void => currentLogger.info(...args),
+	warn: (...args: unknown[]): void => currentLogger.warn(...args),
+	error: (...args: unknown[]): void => currentLogger.error(...args),
 };

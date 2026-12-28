@@ -8,7 +8,7 @@ function LogLine({ children }: { children: string }) {
 	return <div className="log-entry">{children}</div>;
 }
 
-export function WorkspaceLogs({ task }: { task: Task }) {
+export function WorkspaceLogs({ task }: { task: Task }): React.JSX.Element {
 	const lines = useWorkspaceLogs();
 	const header = isBuildingWorkspace(task)
 		? "Building workspace..."

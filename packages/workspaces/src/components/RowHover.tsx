@@ -6,7 +6,7 @@ export function RowHover({
 }: {
 	title: string;
 	details: ReadonlyArray<readonly [label: string, value: string]>;
-}) {
+}): React.JSX.Element {
 	return (
 		<div className="workspace-hover">
 			<div className="workspace-hover__title">{title}</div>

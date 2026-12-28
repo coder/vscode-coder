@@ -1,4 +1,12 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+	useEffect,
+	useEffectEvent,
+	useRef,
+	useState,
+	type Dispatch,
+	type RefObject,
+	type SetStateAction,
+} from "react";
 
 /** Ctrl+F, or Cmd+F on macOS. Ctrl+Shift+F stays VS Code's global search. */
 function isFindKey(event: KeyboardEvent): boolean {
@@ -10,6 +18,15 @@ function isFindKey(event: KeyboardEvent): boolean {
 	);
 }
 
+export interface WorkspaceSearch {
+	isOpen: boolean;
+	value: string;
+	query: string;
+	inputRef: RefObject<HTMLInputElement | null>;
+	setValue: Dispatch<SetStateAction<string | undefined>>;
+	close: () => void;
+}
+
 /**
  * The panel's search box, closed until the title bar's Search button or
  * Ctrl+F opens it. `query` is the lowercased text to match.
@@ -17,7 +34,7 @@ function isFindKey(event: KeyboardEvent): boolean {
 export function useWorkspaceSearch(
 	/** Subscribes to the title bar's Search button; returns the unsubscribe. */
 	onShowSearch: (listener: () => void) => () => void,
-) {
+): WorkspaceSearch {
 	/** Undefined while the search box is closed. */
 	const [value, setValue] = useState<string>();
 	const inputRef = useRef<HTMLInputElement>(null);
@@ -50,6 +67,6 @@ export function useWorkspaceSearch(
 		query: value?.trim().toLowerCase() ?? "",
 		inputRef,
 		setValue,
-		close: () => setValue(undefined),
+		close: (): void => setValue(undefined),
 	};
 }

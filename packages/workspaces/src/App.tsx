@@ -1,7 +1,7 @@
 import { WorkspacesPanel } from "./components/WorkspacesPanel";
 import { useWorkspaces } from "./hooks/useWorkspaces";
 
-export default function App() {
+export default function App(): React.JSX.Element {
 	const { state, api } = useWorkspaces();
 	return (
 		<div

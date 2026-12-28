@@ -14,7 +14,7 @@ export function StatePanel({
 	title,
 	description,
 	action,
-}: StatePanelProps) {
+}: StatePanelProps): React.JSX.Element {
 	return (
 		<div className={["centered-state", className].filter(Boolean).join(" ")}>
 			{icon}

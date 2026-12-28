@@ -22,7 +22,7 @@ export function WorkspaceHover({
 	workspace: Workspace;
 	showOwner: boolean;
 	pendingAction?: WorkspaceAction;
-}) {
+}): React.JSX.Element {
 	const template =
 		workspace.template_display_name || workspace.template_name || "Unknown";
 	const status = pendingAction
@@ -52,7 +52,7 @@ export function WorkspaceRow({
 	showOwner: boolean;
 	hasAgentChat: boolean;
 	pendingAction?: WorkspaceAction;
-}) {
+}): React.JSX.Element {
 	return (
 		<span className="workspace-label">
 			{pendingAction ? (

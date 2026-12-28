@@ -12,7 +12,7 @@ import { TreeRow } from "../TreeRow";
 
 import { computeStickyState, NO_STICKY, type StickyState } from "./stickyState";
 
-import type { TreeAdapter } from "../useTreeAdapter";
+import type { TreeAdapterResult } from "../useTreeAdapter";
 
 function useStickyState(
 	rows: readonly TreeRowModel[],
@@ -66,7 +66,7 @@ export function StickyScroll({
 	treeRef,
 }: {
 	maxCount: number;
-	adapter: TreeAdapter;
+	adapter: TreeAdapterResult;
 	treeRef: React.RefObject<HTMLDivElement | null>;
 }): React.JSX.Element {
 	const { visibleRows, rowsById } = adapter.model;
@@ -105,7 +105,7 @@ export function StickyScroll({
 	};
 	const revealAndDispatch = (
 		row: TreeRowModel,
-		commands: Parameters<TreeAdapter["dispatch"]>[0],
+		commands: Parameters<TreeAdapterResult["dispatch"]>[0],
 	): void => {
 		reveal(row, focusedIndex);
 		adapter.dispatch(commands);

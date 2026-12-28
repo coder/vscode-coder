@@ -23,7 +23,7 @@ export function RowActions({
 	api: Pick<WorkspaceCommands, "openWorkspace" | "viewInDashboard">;
 	menuDescription?: string;
 	children: ReactNode;
-}) {
+}): React.JSX.Element {
 	return (
 		<>
 			<IconButton

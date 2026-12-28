@@ -4,7 +4,7 @@ import { StatePanel } from "./StatePanel";
 
 const DOCS_URL = "https://coder.com/docs/admin/templates";
 
-export function NoTemplateState() {
+export function NoTemplateState(): React.JSX.Element {
 	return (
 		<StatePanel
 			title="No task templates found"
