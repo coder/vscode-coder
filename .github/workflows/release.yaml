@@ -143,7 +143,7 @@ jobs:
       - name: Generate release App token
         id: app_token
         if: steps.check.outputs.message != ''
-        uses: coder/github-app-token-action@00eaec58ee1bfea9c8b48655b7ab7470b07739e5 # main 2026-11-17
+        uses: coder/github-app-token-action@ed47178338b7e83f740a7c126677091a0d250c33 # main 2026-12-17
         with:
           client-id: ${{ secrets.CODER_RELEASE_PUBLISHER_APP_ID }}
           kms-key: ${{ secrets.CODER_RELEASE_PUBLISHER_APP_KMS_KEY }}
@@ -285,7 +285,7 @@ jobs:
       id-token: write # Allows generating an OIDC token.
     steps:
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 
@@ -314,7 +314,7 @@ jobs:
       id-token: write # Allows generating an OIDC token.
     steps:
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
 
@@ -348,7 +348,7 @@ jobs:
 
       # The tag already exists (the approve job created it), so this only creates the release.
       - name: Create draft release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ inputs.version }}
           prerelease: ${{ inputs.prerelease }}
