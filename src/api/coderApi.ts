@@ -210,7 +210,7 @@ export class CoderApi extends Api implements vscode.Disposable {
 	 * Reads a build by ID, as `coder` does while it waits. Reads by owner and
 	 * name 404 once a delete completes, because they skip deleted workspaces.
 	 */
-	getWorkspaceBuild = async (
+	override getWorkspaceBuild = async (
 		buildId: string,
 		signal?: AbortSignal,
 	): Promise<WorkspaceBuild> => {

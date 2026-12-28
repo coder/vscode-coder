@@ -2,3 +2,4 @@
 pnpm-lock.yaml linguist-generated=true
 flake.lock linguist-generated=true
 vendor/coder/site/** linguist-generated=true
+vendor/coder/tasks-site/** linguist-generated=true

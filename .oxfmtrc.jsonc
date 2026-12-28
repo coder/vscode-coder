@@ -10,7 +10,8 @@
 		// Golden snapshots, VS Code theme dumps, and the vendored Coder client are written verbatim.
 		"**/__golden__/",
 		".storybook/themes/generated/",
-		"vendor/coder/site/"
+		"vendor/coder/site/",
+		"vendor/coder/tasks-site/"
 	],
 	"overrides": [
 		{

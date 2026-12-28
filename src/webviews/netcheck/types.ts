@@ -38,7 +38,6 @@ type _NetcheckSdkFields =
 			| "IPv4"
 			| "IPv6"
 			| "MappingVariesByDestIP"
-			| "HairPinning"
 			| "UPnP"
 			| "PMP"
 			| "PCP"
@@ -97,6 +96,7 @@ const ConnectivitySchema = z.object({
 	IPv4: z.boolean(),
 	IPv6: z.boolean(),
 	MappingVariesByDestIP: z.boolean().nullish(),
+	// Gone from the SDK type, but older supported CLIs still send it.
 	HairPinning: z.boolean().nullish(),
 	UPnP: z.boolean().nullish(),
 	PMP: z.boolean().nullish(),

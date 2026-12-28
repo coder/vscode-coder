@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { TaskStatuses } from "coder/site/src/api/typesGenerated";
+import { TaskStatuses } from "coder/tasks-site/src/api/typesGenerated";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";

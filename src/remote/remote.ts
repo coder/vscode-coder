@@ -1,4 +1,4 @@
-import { isAxiosError } from "axios";
+import { isWorkspaceNotFound } from "coder/site/src/api/errors";
 import * as vscode from "vscode";
 
 import {
@@ -9,7 +9,6 @@ import {
 } from "../api/agentMetadata";
 import { AuthInterceptor } from "../api/authInterceptor";
 import { CoderApi } from "../api/coderApi";
-import { HttpStatusCode } from "../api/httpStatusCode";
 import {
 	CONFIG_CHANGE_DEBOUNCE_MS,
 	watchConfigurationChanges,
@@ -534,32 +533,26 @@ export class Remote {
 			this.commands.workspace = workspace;
 			return workspace;
 		} catch (error) {
-			if (!isAxiosError(error)) {
+			if (!isWorkspaceNotFound(error)) {
 				throw error;
 			}
-			switch (error.response?.status) {
-				case HttpStatusCode.NOT_FOUND: {
-					const result = await vscodeProposed.window.showInformationMessage(
-						`That workspace doesn't exist!`,
-						{
-							modal: true,
-							detail: `${context.workspaceName} cannot be found on ${context.baseUrl}. Maybe it was deleted...`,
-							useCustom: true,
-						},
-						"Open Workspace",
-					);
-					context.disposables.forEach((d) => {
-						d.dispose();
-					});
-					if (!result) {
-						await this.closeRemote();
-					}
-					await vscode.commands.executeCommand("coder.open");
-					return undefined;
-				}
-				default:
-					throw error;
+			const result = await vscodeProposed.window.showInformationMessage(
+				`That workspace doesn't exist!`,
+				{
+					modal: true,
+					detail: `${context.workspaceName} cannot be found on ${context.baseUrl}. Maybe it was deleted...`,
+					useCustom: true,
+				},
+				"Open Workspace",
+			);
+			context.disposables.forEach((d) => {
+				d.dispose();
+			});
+			if (!result) {
+				await this.closeRemote();
 			}
+			await vscode.commands.executeCommand("coder.open");
+			return undefined;
 		}
 	}
 

@@ -10,6 +10,7 @@ import * as vscode from "vscode";
 import { AnnouncementManager } from "./announcements/manager";
 import { AuthInterceptor } from "./api/authInterceptor";
 import { CoderApi } from "./api/coderApi";
+import { TasksClient } from "./api/tasksClient";
 import { openInAgentsWindow } from "./command/agentsWindowOpen";
 import { EditorWorkspaceOpen } from "./command/editorWorkspaceOpen";
 import { WorkspacePicker } from "./command/workspacePicker";
@@ -236,6 +237,7 @@ async function doActivate(
 	const tasksPanelProvider = new TasksPanelProvider(
 		ctx.extensionUri,
 		client,
+		new TasksClient(client),
 		output,
 	);
 	commandManager.register("coder.tasks.refresh", () =>

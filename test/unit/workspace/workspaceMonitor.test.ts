@@ -437,6 +437,7 @@ describe("WorkspaceMonitor", () => {
 			id: "script-1",
 			log_source_id: "source-1",
 			log_path: "",
+			resource_address: "",
 			script: "",
 			cron: "",
 			run_on_start: true,

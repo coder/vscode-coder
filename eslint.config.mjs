@@ -26,6 +26,7 @@ export default defineConfig(
 		"test/fixtures/scripts/**",
 		"storybook-static/**",
 		"vendor/coder/site/**",
+		"vendor/coder/tasks-site/**",
 	]),
 
 	// Parse TypeScript without the type-aware programs; Oxlint owns typed rules.
