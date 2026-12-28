@@ -9,6 +9,8 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { retry } from "../../scripts/retry.mjs";
+
 /** A release commit, with its tag alongside. Bump both to resync. */
 const CODER_COMMIT = "22f4284f8fa67bc3af6fc38e0079616d39128566"; // v2.37.1
 
@@ -24,11 +26,21 @@ const FILES = [
 const contents = await Promise.all(
 	FILES.map(async (file) => {
 		const url = `https://raw.githubusercontent.com/coder/coder/${CODER_COMMIT}/${file}`;
-		const response = await fetch(url);
-		if (!response.ok) {
-			throw new Error(`Failed to download ${url}: ${response.status}`);
+		const content = await retry(async () => {
+			const response = await fetch(url);
+			// Retrying can't fix a wrong commit or path.
+			if (response.status === 404) {
+				return undefined;
+			}
+			if (!response.ok) {
+				throw new Error(`Failed to download ${url}: ${response.status}`);
+			}
+			return response.text();
+		});
+		if (content === undefined) {
+			throw new Error(`Not found: ${url}`);
 		}
-		return response.text();
+		return content;
 	}),
 );
 

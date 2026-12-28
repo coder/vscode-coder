@@ -1,7 +1,8 @@
 # A throwaway deployment for `pnpm test:scopes`.
 services:
   postgres:
-    image: postgres:17
+    # The official image, from a mirror without Docker Hub's strict pull limit.
+    image: public.ecr.aws/docker/library/postgres:17
     environment:
       POSTGRES_USER: coder
       POSTGRES_PASSWORD: coder
