@@ -57,11 +57,14 @@ test/
 
 ## Integration Tests
 
-Integration tests run inside a real VS Code instance, against both the minimum
-supported version and stable (see `test/integration/.vscode-test.mjs`):
+Integration tests run inside a real VS Code instance, against the minimum
+supported version, stable and Insiders (see `test/integration/.vscode-test.mjs`).
+CI runs Insiders only nightly and reports failures in a "Nightly VS Code
+Insiders test failed" issue:
 
 ```bash
-pnpm test:integration
+pnpm test:integration                            # every version
+pnpm test:integration --label "VS Code insiders" # one version
 ```
 
 They need a display. On headless environments (CI, devcontainers) prefix the

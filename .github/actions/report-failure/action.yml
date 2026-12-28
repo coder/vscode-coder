@@ -1,0 +1,28 @@
+name: Report Failure
+description: >-
+  Open an issue for a failed job, or comment on it if one is already open. Run
+  as the job's last step with `if: failure()`. Needs `issues: write`.
+
+inputs:
+  title:
+    description: Issue title. Each title gets its own issue.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        TITLE: ${{ inputs.title }}
+        RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: |
+        # Search also returns similar titles, so match the exact one.
+        issue=$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
+          --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
+        if [ -n "$issue" ]; then
+          gh issue comment "$issue" --body "Failed again: $RUN_URL"
+        else
+          gh issue create --title "$TITLE" --body "Failed run: $RUN_URL"
+        fi

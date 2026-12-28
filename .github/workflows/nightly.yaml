@@ -1,6 +1,7 @@
-name: OAuth Scopes
+name: Nightly
 
-# Nightly runs use the latest preview to catch server changes before they ship.
+# Tests against the latest Coder preview and VS Code Insiders to catch changes
+# before they ship. PRs only run the OAuth scope tests, on a pinned release.
 on:
   pull_request:
     paths:
@@ -10,7 +11,7 @@ on:
       - package.json
       - pnpm-lock.yaml
       - vitest.config.mts
-      - .github/workflows/oauth-scopes.yaml
+      - .github/workflows/nightly.yaml
   schedule:
     # GitHub delays or drops fewer scheduled runs off the hour.
     - cron: "17 6 * * *"
@@ -49,15 +50,28 @@ jobs:
       # A failed scheduled run notifies only one person, so track it in an issue.
       - name: Report nightly failure
         if: failure() && github.event_name == 'schedule'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          title="Nightly OAuth scope test failed"
-          issue=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number')
-          if [ -n "$issue" ]; then
-            gh issue comment "$issue" --body "Failed again: $RUN_URL"
-          else
-            gh issue create --title "$title" --body "The scope test failed against \`coder-preview:latest\`: $RUN_URL"
-          fi
+        uses: ./.github/actions/report-failure
+        with:
+          title: Nightly OAuth scope test failed
+
+  vscode-insiders:
+    name: Integration Test (Linux, VS Code insiders)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup pnpm, Node.js, and dependencies
+        uses: ./.github/actions/pnpm-setup
+      - run: pnpm build
+      - run: xvfb-run -a pnpm test:integration --label "VS Code insiders"
+      - name: Report nightly failure
+        if: failure() && github.event_name == 'schedule'
+        uses: ./.github/actions/report-failure
+        with:
+          title: Nightly VS Code Insiders test failed
