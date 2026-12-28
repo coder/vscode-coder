@@ -5,7 +5,7 @@
      from published versions since it shows up in the VS Code extension changelog
      tab and is confusing to users. Add it back between releases if needed. -->
 
-## Unreleased
+## [v1.19.0](https://github.com/coder/vscode-coder/releases/tag/v1.19.0) 2026-12-29
 
 ### Added
 
@@ -13,7 +13,11 @@
 - `Coder: Open Workspace in Agents Window` opens a workspace in the VS Code
   Agents window, starting it first if needed. It uses the template directory
   or a recently opened folder. If neither exists, open a folder on the
-  workspace in the editor first.
+  workspace in the editor first. The command appears when you're signed in and
+  your editor has the Agents window.
+- The Agents window connects through `~/.ssh/config`. If your editor uses a
+  different SSH config file whose `coder config-ssh` options conflict with it,
+  the command shows an error instead of changing how the editor connects.
 
 ### Changed
 
@@ -21,7 +25,8 @@
   now both 2.34.0, the oldest release Coder still supports. Older servers and
   CLIs are rejected with an upgrade message.
 - The extension reports a missing Remote SSH extension only when you try to
-  open a workspace or dev container in the editor.
+  open a workspace or dev container in the editor, instead of every time it
+  starts.
 
 ### Fixed
 
@@ -30,8 +35,13 @@
   Your local proxy settings are still used to connect, but terminals in the
   workspace no longer pick them up. If a workspace needs a proxy, set it in the
   workspace or its template. Reopen any terminals that were already open.
-- On Windows, every SSH build now resolves the Coder include to the same folder.
+- On Windows, when the SSH config can't use a `~/` path, such as when `HOME` is
+  set, every SSH build now resolves the Coder include to the same folder.
   Existing configs are updated the next time you connect.
+- Confirmation and error dialogs, such as the one for removing all credentials,
+  work when no Remote SSH extension is installed.
+- Opening a stopped workspace no longer asks again whether to start it when
+  another VS Code window opens at the same time.
 
 ## [v1.18.6](https://github.com/coder/vscode-coder/releases/tag/v1.18.6) 2026-12-11
 
