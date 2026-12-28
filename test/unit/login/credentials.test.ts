@@ -50,9 +50,9 @@ describe("showStoreCredentialsError", () => {
 		{
 			scenario: "an unsupported CLI version with keyring enabled",
 			platform: "darwin",
-			error: new Error("CLI version 2.28.9 is unsupported."),
+			error: new Error("CLI version 2.33.11 is unsupported."),
 			message:
-				"Failed to store credentials: CLI version 2.28.9 is unsupported.",
+				"Failed to store credentials: CLI version 2.33.11 is unsupported.",
 			actions: [],
 		},
 	])("logs and shows $scenario", ({ platform, error, message, actions }) => {

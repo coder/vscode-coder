@@ -409,7 +409,7 @@ describe("CliManager", () => {
 			expectPathsEqual(await manager.fetchBinary(mockApi), BINARY_PATH);
 		});
 
-		const UNSUPPORTED_SERVER = "2.28.9";
+		const UNSUPPORTED_SERVER = "2.33.11";
 		it.each<{
 			scenario: string;
 			prepare: (t: CliManagerHarness) => void;
@@ -446,7 +446,7 @@ describe("CliManager", () => {
 				prepare(t);
 
 				await expect(t.manager.fetchBinary(t.mockApi)).rejects.toThrow(
-					`Your Coder server is version ${UNSUPPORTED_SERVER}. This extension requires Coder server 2.29.0 or newer. Upgrade your deployment to continue.`,
+					`Your Coder server is version ${UNSUPPORTED_SERVER}. This extension requires Coder server 2.34.0 or newer. Upgrade your deployment to continue.`,
 				);
 				expect(t.mockAxios.get).not.toHaveBeenCalled();
 			},

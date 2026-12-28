@@ -340,7 +340,7 @@ export class WorkspaceMonitor implements vscode.Disposable {
 				.join(", ");
 			return `Startup ${noun} failed on ${where}: ${list}.`;
 		}
-		// Older servers report only the lifecycle state, not per-script statuses.
+		// Script statuses are optional, so the lifecycle state can be the only signal.
 		if (agent.lifecycle_state === "start_timeout") {
 			return `Startup scripts on ${where} are taking longer than expected and might still be running.`;
 		}

@@ -2,7 +2,6 @@ import { EventEmitter } from "node:events";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import * as semver from "semver";
 import {
 	afterEach,
 	beforeAll,
@@ -13,8 +12,6 @@ import {
 	vi,
 } from "vitest";
 import * as vscode from "vscode";
-
-import { cliFeatureSet } from "@/featureSet";
 
 import {
 	MockConfigurationProvider,
@@ -483,9 +480,8 @@ describe("cliExec", () => {
 	describe("openAppStatusTerminal", () => {
 		const command = "$(touch /tmp/pwned); rm -rf ~";
 
-		function appEnv(cliVersion: string) {
-			const { env } = setup(sharedAuth("https://test.coder.com"));
-			return { ...env, featureSet: cliFeatureSet(semver.parse(cliVersion)) };
+		function appEnv() {
+			return setup(sharedAuth("https://test.coder.com")).env;
 		}
 
 		beforeEach(() => {
@@ -503,43 +499,37 @@ describe("cliExec", () => {
 			agentName: "secondary",
 		};
 
-		it.each([
-			{ cliVersion: "2.29.0", ttyArgs: [] },
-			{ cliVersion: "2.34.0", ttyArgs: ["--tty"] },
-		])(
-			"runs the app command as one argv entry after `--` on CLI $cliVersion",
-			({ cliVersion, ttyArgs }) => {
-				vi.stubEnv("CODER_SESSION_TOKEN", "host-token");
-				const env = appEnv(cliVersion);
+		it("runs the app command as one argv entry after `--`", () => {
+			vi.stubEnv("CODER_SESSION_TOKEN", "host-token");
+			const env = appEnv();
 
-				cliExec.openAppStatusTerminal(env, target);
+			cliExec.openAppStatusTerminal(env, target);
 
-				expect(vscode.window.createTerminal).toHaveBeenCalledWith({
-					name: "AI Agent",
-					shellPath: env.binary,
-					shellArgs: [
-						"--url",
-						"https://test.coder.com",
-						"--use-keyring=false",
-						"ssh",
-						...ttyArgs,
-						"--",
-						"other/ws.secondary",
-						command,
-					],
-					env: expect.not.objectContaining({
-						CODER_SESSION_TOKEN: "host-token",
-					}),
-					strictEnv: true,
-				});
-			},
-		);
+			expect(vscode.window.createTerminal).toHaveBeenCalledWith({
+				name: "AI Agent",
+				shellPath: env.binary,
+				shellArgs: [
+					"--url",
+					"https://test.coder.com",
+					"--use-keyring=false",
+					"ssh",
+					"--tty",
+					"--",
+					"other/ws.secondary",
+					command,
+				],
+				env: expect.not.objectContaining({
+					CODER_SESSION_TOKEN: "host-token",
+				}),
+				strictEnv: true,
+			});
+		});
 
 		it.each(["x$(touch /tmp/pwned)", "--proxy-command=evil"])(
 			"rejects workspace name %j",
 			(workspaceName) => {
 				expect(() =>
-					cliExec.openAppStatusTerminal(appEnv("2.34.0"), {
+					cliExec.openAppStatusTerminal(appEnv(), {
 						...target,
 						workspaceName,
 					}),

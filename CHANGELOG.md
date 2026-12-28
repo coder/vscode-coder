@@ -17,6 +17,9 @@
 
 ### Changed
 
+- **Breaking:** the minimum supported Coder server and Coder CLI versions are
+  now both 2.34.0, the oldest release Coder still supports. Older servers and
+  CLIs are rejected with an upgrade message.
 - The extension reports a missing Remote SSH extension only when you try to
   open a workspace or dev container in the editor.
 

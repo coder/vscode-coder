@@ -161,8 +161,8 @@ describe("session app", () => {
 	);
 
 	it("does not hide an unsupported CLI behind the version-probe fallback", async () => {
-		await expect(checkCompatibility("2.28.9", "2.38.0")).rejects.toThrow(
-			"Your Coder CLI is version 2.28.9. This extension requires Coder CLI 2.29.0 or newer. Upgrade your CLI to continue.",
+		await expect(checkCompatibility("2.33.11", "2.38.0")).rejects.toThrow(
+			"Your Coder CLI is version 2.33.11. This extension requires Coder CLI 2.34.0 or newer. Upgrade your CLI to continue.",
 		);
 	});
 

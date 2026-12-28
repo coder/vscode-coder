@@ -1,12 +1,10 @@
 import * as semver from "semver";
 
 /** Supported baseline for the Coder server and, independently, the CLI. */
-const MIN_SUPPORTED_CODER_VERSION = "2.29.0";
+const MIN_SUPPORTED_CODER_VERSION = "2.34.0";
 
-/** Optional capabilities above the supported Coder CLI baseline of 2.29.0. */
+/** Optional capabilities above the supported Coder CLI baseline of 2.34.0. */
 export interface CliFeatureSet {
-	tokenRead: boolean;
-	sshTty: boolean;
 	supportBundleWorkspaceFiles: boolean;
 	allowRedirectsFlag: boolean;
 	keyringByOrigin: boolean;
@@ -64,10 +62,6 @@ export function cliFeatureSet(version: semver.SemVer | null): CliFeatureSet {
 	return {
 		// Keyring entries keyed by origin rather than host (coder/coder#29764)
 		keyringByOrigin: versionAtLeast(version, "2.39.0"),
-		// `coder login token`; from 2.32 file mode also checks the URL it stored.
-		tokenRead: versionAtLeast(version, "2.32.0"),
-		// `coder ssh --tty`; earlier CLIs always allocate a PTY in command mode
-		sshTty: versionAtLeast(version, "2.34.0"),
 		// --workspace-file flag for `coder support bundle`
 		supportBundleWorkspaceFiles: versionAtLeast(version, "2.36.0"),
 		// --allow-redirects
