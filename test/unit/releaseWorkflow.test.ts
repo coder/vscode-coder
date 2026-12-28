@@ -316,6 +316,9 @@ importers:
       '@vscode/vsce':
         specifier: ^4.1.1
         version: 4.1.1(supports-color@8.1.1)
+      ovsx:
+        specifier: ^1.5.0
+        version: 1.5.0(supports-color@8.1.1)
 `,
 			);
 		});
@@ -371,11 +374,12 @@ importers:
 			});
 		}
 
-		it("passes main's vsce version on for a matching VSIX", () => {
+		it("passes main's tool versions on for a matching VSIX", () => {
 			packVsix(stable);
 			expect(run("verify", stable)).toMatchObject({
 				status: 0,
-				outputs: "vsix=coder-remote-1.0.2.vsix\nvsce-version=4.1.1",
+				outputs:
+					"vsix=coder-remote-1.0.2.vsix\nvsce-version=4.1.1\novsx-version=1.5.0",
 			});
 		});
 
