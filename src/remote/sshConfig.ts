@@ -1,3 +1,4 @@
+import { AllowedSSHConfigOptions } from "coder/site/src/api/typesGenerated";
 import {
 	mkdir,
 	readFile,
@@ -169,55 +170,9 @@ const CODER_SSH_CONFIG_HEADER = `# Coder workspace hosts. Do not edit; the Coder
 # on every connection. Override options with the "coder.sshConfig" setting.`;
 
 /** SSH options a deployment may set; the rest are ignored. */
-const ALLOWED_DEPLOYMENT_KEYS: ReadonlySet<Lowercase<string>> = new Set([
-	"addressfamily",
-	"batchmode",
-	"bindaddress",
-	"bindinterface",
-	"casignaturealgorithms",
-	"challengeresponseauthentication",
-	"channeltimeout",
-	"checkhostip",
-	"ciphers",
-	"clearallforwardings",
-	"compression",
-	"connectionattempts",
-	"connecttimeout",
-	"controlmaster",
-	"controlpersist",
-	"escapechar",
-	"exitonforwardfailure",
-	"fingerprinthash",
-	"hashknownhosts",
-	"hostbasedacceptedalgorithms",
-	"hostkeyalgorithms",
-	"identitiesonly",
-	"ipqos",
-	"kbdinteractiveauthentication",
-	"kbdinteractivedevices",
-	"kexalgorithms",
-	"loglevel",
-	"logverbose",
-	"macs",
-	"nohostauthenticationforlocalhost",
-	"numberofpasswordprompts",
-	"obscurekeystroketiming",
-	"passwordauthentication",
-	"port",
-	"preferredauthentications",
-	"pubkeyacceptedalgorithms",
-	"pubkeyacceptedkeytypes",
-	"pubkeyauthentication",
-	"rekeylimit",
-	"requesttty",
-	"requiredrsasize",
-	"serveralivecountmax",
-	"serveraliveinterval",
-	"syslogfacility",
-	"tcpkeepalive",
-	"verifyhostkeydns",
-	"visualhostkey",
-]);
+const ALLOWED_DEPLOYMENT_KEYS: ReadonlySet<Lowercase<string>> = new Set(
+	AllowedSSHConfigOptions,
+);
 
 /** SSH options a deployment may set only to accepted values. */
 const CHECKED_DEPLOYMENT_KEYS: ReadonlyMap<

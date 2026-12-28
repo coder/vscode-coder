@@ -1,4 +1,5 @@
 import { isAxiosError } from "axios";
+import { isWorkspaceNotFound } from "coder/site/src/api/errors";
 import { isDeepStrictEqual } from "node:util";
 import * as vscode from "vscode";
 
@@ -62,12 +63,6 @@ function isChanging(workspace: Workspace): boolean {
 					agent.lifecycle_state === "starting",
 			))
 	);
-}
-
-/** A deleted workspace answers 404 or 410. */
-function isGone(error: unknown): boolean {
-	const status = isAxiosError(error) ? error.response?.status : undefined;
-	return status === HttpStatusCode.NOT_FOUND || status === HttpStatusCode.GONE;
 }
 
 function listedAgentIds(
@@ -381,7 +376,7 @@ export class WorkspaceStore implements vscode.Disposable {
 		try {
 			return await this.client.getWorkspace(workspaceId);
 		} catch (error) {
-			if (isGone(error)) {
+			if (isWorkspaceNotFound(error)) {
 				return "gone";
 			}
 			this.logger.warn("Failed to refresh workspace:", error);
