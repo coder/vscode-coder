@@ -368,7 +368,7 @@
 						"message": "Numeric 'indexOf()' as a JSX '&&' operand renders 0 for a match at index 0. Compare explicitly."
 					}
 				],
-				"eslint-js/no-useless-assignment": "error"
+				"no-useless-assignment": "error"
 			}
 		},
 		{

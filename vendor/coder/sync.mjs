@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { retry } from "../../scripts/retry.mjs";
 
 /** A release commit, with its tag alongside. Bump both to resync. */
-const CODER_COMMIT = "22f4284f8fa67bc3af6fc38e0079616d39128566"; // v2.37.1
+const CODER_COMMIT = "db7272997acba4bf171ac426bf8c161dffdcccac"; // v2.37.15
 
 /** The modules we import, plus their relative imports. */
 const FILES = [
