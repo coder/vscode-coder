@@ -1,0 +1,36 @@
+name: Nightly Insiders
+
+# Tests against VS Code Insiders to catch changes before they ship. Kept apart
+# from nightly.yaml, whose PR runs would always list this job as skipped.
+on:
+  schedule:
+    # GitHub delays or drops fewer scheduled runs off the hour.
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+cache-mode: read
+
+jobs:
+  vscode-insiders:
+    name: Integration Test (Linux, VS Code insiders)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup pnpm, Node.js, and dependencies
+        uses: ./.github/actions/pnpm-setup
+      - run: pnpm build
+      - run: xvfb-run -a pnpm test:integration --label "VS Code insiders"
+      - name: Report nightly failure
+        if: failure() && github.event_name == 'schedule'
+        uses: ./.github/actions/report-failure
+        with:
+          title: Nightly VS Code Insiders test failed

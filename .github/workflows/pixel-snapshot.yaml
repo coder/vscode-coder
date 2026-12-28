@@ -90,6 +90,13 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
+      - name: Restore Pixel snapshots
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/pixel-storybook
+          key: pixel-storybook-${{ needs.resolve.outputs.base_sha }}
+          restore-keys: pixel-storybook-
+
       # Fork branches are reported as fork:<owner>/<branch>; git branch names
       # can't contain ":", so they never match this repository's.
       - name: Snapshot
@@ -103,6 +110,8 @@ jobs:
           PIXEL_BASELINE_COMMIT: ${{ needs.resolve.outputs.base_sha }}
           PIXEL_BRANCH: ${{ github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch || format('fork:{0}/{1}', github.event.workflow_run.head_repository.owner.login, github.event.workflow_run.head_branch) }}
           PIXEL_AUTO_REVIEW: "false"
+          PIXEL_CACHE_MODE: reuse
+          PIXEL_CACHE_DIR: ${{ runner.temp }}/pixel-storybook
 
       - name: Set final status
         if: ${{ !cancelled() }}
