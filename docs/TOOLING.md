@@ -77,8 +77,14 @@ Some dependencies are not directly used in the source but are required anyway.
 - `ua-parser-js` and `dayjs` are used by the Coder API client.
 
 The Coder API client is vendored from coder/coder into `vendor/coder/site`. To
-update it, set `CODER_COMMIT` in `vendor/coder/sync.mjs` to a release commit
+update it, set the `site` commit in `vendor/coder/sync.mjs` to a release commit
 and run `pnpm sync:coder`.
+
+When upstream removes an API that a supported server still has, don't hold back
+the whole client. Pin only that API's types to the last release that had them,
+in a folder of their own, and make its requests from a small client in
+`src/api/`, as `tasks-site` and `src/api/tasksClient.ts` do. Delete both once no
+supported server has the API.
 
 After running `pnpm update`, always run `pnpm dedupe` to consolidate duplicate
 package versions across the workspace. Without this, workspace packages can

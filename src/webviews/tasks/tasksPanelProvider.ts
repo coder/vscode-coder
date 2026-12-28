@@ -34,10 +34,12 @@ import { getWebviewHtml } from "../html";
 import type {
 	Preset,
 	ProvisionerJobLog,
-	Task,
 	Template,
 	WorkspaceAgentLog,
 } from "coder/site/src/api/typesGenerated";
+import type { Task } from "coder/tasks-site/src/api/typesGenerated";
+
+import type { TasksClient } from "../../api/tasksClient";
 
 /** Build the dashboard path for a task's build logs. */
 function getTaskBuildPath(task: Task): string {
@@ -81,7 +83,7 @@ export class TasksPanelProvider
 	private readonly requestHandlers = buildRequestHandlers(TasksApi, {
 		getTasks: () => this.fetchTasks(),
 		getTemplates: () => this.fetchTemplates(),
-		getTask: (p) => this.client.getTask("me", p.taskId),
+		getTask: (p) => this.tasksClient.getTask("me", p.taskId),
 		getTaskDetails: (p) => this.handleGetTaskDetails(p.taskId),
 		createTask: (p) => this.handleCreateTask(p),
 		deleteTask: (p) => this.handleDeleteTask(p.taskId, p.taskName),
@@ -104,6 +106,7 @@ export class TasksPanelProvider
 	constructor(
 		private readonly extensionUri: vscode.Uri,
 		private readonly client: CoderApi,
+		private readonly tasksClient: TasksClient,
 		private readonly logger: Logger,
 	) {}
 
@@ -167,7 +170,7 @@ export class TasksPanelProvider
 	}
 
 	private async handleGetTaskDetails(taskId: string): Promise<TaskDetails> {
-		const task = await this.client.getTask("me", taskId);
+		const task = await this.tasksClient.getTask("me", taskId);
 		this.streamWorkspaceLogs(task).catch((err: unknown) => {
 			this.logger.warn("Failed to stream workspace logs", err);
 		});
@@ -176,7 +179,7 @@ export class TasksPanelProvider
 	}
 
 	private async handleCreateTask(params: CreateTaskParams): Promise<Task> {
-		const task = await this.client.createTask("me", {
+		const task = await this.tasksClient.createTask("me", {
 			template_version_id: params.templateVersionId,
 			template_version_preset_id: params.presetId,
 			input: params.prompt,
@@ -207,7 +210,7 @@ export class TasksPanelProvider
 			return;
 		}
 
-		await this.client.deleteTask("me", taskId);
+		await this.tasksClient.deleteTask("me", taskId);
 
 		if (this.cachedLogs?.taskId === taskId) {
 			this.cachedLogs = undefined;
@@ -220,7 +223,7 @@ export class TasksPanelProvider
 	private handlePauseTask(taskId: string): Promise<void> {
 		return this.pauseOrResumeTask(
 			taskId,
-			() => this.client.pauseTask("me", taskId),
+			() => this.tasksClient.pauseTask("me", taskId),
 			(workspaceId) => this.client.stopWorkspace(workspaceId),
 		);
 	}
@@ -228,7 +231,7 @@ export class TasksPanelProvider
 	private handleResumeTask(taskId: string): Promise<void> {
 		return this.pauseOrResumeTask(
 			taskId,
-			() => this.client.resumeTask("me", taskId),
+			() => this.tasksClient.resumeTask("me", taskId),
 			(workspaceId, task) =>
 				this.client.startWorkspace(workspaceId, task.template_version_id),
 		);
@@ -262,7 +265,7 @@ export class TasksPanelProvider
 		taskId: string,
 		legacyCall: (workspaceId: string, task: Task) => Promise<unknown>,
 	): Promise<void> {
-		const task = await this.client.getTask("me", taskId);
+		const task = await this.tasksClient.getTask("me", taskId);
 		const { workspace_id } = task;
 		if (!workspace_id) {
 			throw new Error("Task has no workspace yet");
@@ -275,14 +278,14 @@ export class TasksPanelProvider
 		taskId: string,
 		message: string,
 	): Promise<void> {
-		const task = await this.client.getTask("me", taskId);
+		const task = await this.tasksClient.getTask("me", taskId);
 
 		if (task.status === "paused") {
 			throw new Error("Resume the task before sending a message");
 		}
 
 		try {
-			await this.client.sendTaskInput("me", taskId, message);
+			await this.tasksClient.sendTaskInput("me", taskId, message);
 		} catch (err) {
 			if (
 				isAxiosError(err) &&
@@ -303,7 +306,7 @@ export class TasksPanelProvider
 		const connUrl = this.client.getHost();
 		if (!connUrl) return;
 
-		const task = await this.client.getTask("me", taskId);
+		const task = await this.tasksClient.getTask("me", taskId);
 		await openInBrowser(connUrl, `/tasks/${task.owner_name}/${task.id}`);
 	}
 
@@ -311,7 +314,7 @@ export class TasksPanelProvider
 		const connUrl = this.client.getHost();
 		if (!connUrl) return;
 
-		const task = await this.client.getTask("me", taskId);
+		const task = await this.tasksClient.getTask("me", taskId);
 		await openInBrowser(connUrl, getTaskBuildPath(task));
 	}
 
@@ -404,7 +407,7 @@ export class TasksPanelProvider
 		}
 
 		try {
-			return await this.client.getTasks({ owner: "me" });
+			return await this.tasksClient.getTasks("me");
 		} catch (err) {
 			if (
 				isAxiosError(err) &&
@@ -429,7 +432,7 @@ export class TasksPanelProvider
 
 	private async refreshAndNotifyTask(taskId: string): Promise<void> {
 		try {
-			const task = await this.client.getTask("me", taskId);
+			const task = await this.tasksClient.getTask("me", taskId);
 			notifyWebview(this.view?.webview, TasksApi.taskUpdated, task);
 		} catch (err) {
 			this.logger.warn("Failed to refresh task after action", err);
@@ -506,7 +509,7 @@ export class TasksPanelProvider
 
 	private async fetchTaskLogs(taskId: string): Promise<TaskLogs> {
 		try {
-			const response = await this.client.getTaskLogs("me", taskId);
+			const response = await this.tasksClient.getTaskLogs("me", taskId);
 			return {
 				status: "ok",
 				logs: response.logs,

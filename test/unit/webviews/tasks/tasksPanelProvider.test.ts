@@ -33,12 +33,12 @@ import {
 
 import type {
 	ProvisionerJobLog,
-	Task,
-	TaskState,
 	WorkspaceAgentLog,
 } from "coder/site/src/api/typesGenerated";
+import type { Task, TaskState } from "coder/tasks-site/src/api/typesGenerated";
 
 import type { CoderApi } from "@/api/coderApi";
+import type { TasksClient } from "@/api/tasksClient";
 
 vi.mock("@/api/workspace", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("@/api/workspace")>();
@@ -49,24 +49,17 @@ vi.mock("@/api/workspace", async (importOriginal) => {
 	};
 });
 
-/** Subset of CoderApi used by TasksPanelProvider */
-type TasksPanelClient = Pick<
-	CoderApi,
-	| "getTasks"
-	| "getTask"
-	| "getTaskLogs"
-	| "createTask"
-	| "deleteTask"
-	| "getTemplates"
-	| "getTemplateVersionPresets"
-	| "startWorkspace"
-	| "stopWorkspace"
-	| "pauseTask"
-	| "resumeTask"
-	| "sendTaskInput"
-	| "getHost"
-	| "getWorkspace"
->;
+/** The TasksClient and CoderApi methods used by TasksPanelProvider */
+type TasksPanelClient = Pick<TasksClient, keyof TasksClient> &
+	Pick<
+		CoderApi,
+		| "getTemplates"
+		| "getTemplateVersionPresets"
+		| "startWorkspace"
+		| "stopWorkspace"
+		| "getHost"
+		| "getWorkspace"
+	>;
 
 type MockClient = { [K in keyof TasksPanelClient]: Mock<TasksPanelClient[K]> };
 
@@ -117,6 +110,7 @@ function createHarness(): Harness {
 	const panel = new TasksPanelProvider(
 		vscode.Uri.file("/test/extension"),
 		client,
+		client as unknown as TasksClient,
 		createMockLogger(),
 	);
 

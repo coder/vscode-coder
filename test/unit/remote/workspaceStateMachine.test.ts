@@ -412,6 +412,7 @@ describe("WorkspaceStateMachine", () => {
 						id: "script-1",
 						log_source_id: "log-1",
 						log_path: "",
+						resource_address: "",
 						script: "#!/bin/bash",
 						cron: "",
 						run_on_start: true,

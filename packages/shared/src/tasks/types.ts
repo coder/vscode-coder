@@ -1,11 +1,10 @@
+import type { Preset, Template } from "coder/site/src/api/typesGenerated";
 import type {
-	Preset,
 	Task,
 	TaskLogEntry,
 	TaskState,
 	TaskStatus,
-	Template,
-} from "coder/site/src/api/typesGenerated";
+} from "coder/tasks-site/src/api/typesGenerated";
 
 // Re-export SDK types for convenience
 export type { Preset, Task, TaskLogEntry, TaskState, TaskStatus, Template };

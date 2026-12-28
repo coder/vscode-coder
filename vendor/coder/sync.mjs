@@ -2,7 +2,8 @@
 
 /**
  * Downloads the coder/coder API client into ./site at upstream's paths, so
- * imports stay `coder/site/src/...`. Pulling a few files avoids installing
+ * imports stay `coder/site/src/...`, and the types of APIs that only older
+ * servers have into folders of their own. Pulling a few files avoids installing
  * the whole repository as a git dependency.
  */
 
@@ -11,21 +12,38 @@ import { dirname, join } from "node:path";
 
 import { retry } from "../../scripts/retry.mjs";
 
-/** A release commit, with its tag alongside. Bump both to resync. */
-const CODER_COMMIT = "db7272997acba4bf171ac426bf8c161dffdcccac"; // v2.37.15
-
-/** The modules we import, plus their relative imports. */
-const FILES = [
-	"site/src/api/api.ts",
-	"site/src/api/errors.ts",
-	"site/src/api/typesGenerated.ts",
-	"site/src/utils/delay.ts",
-	"site/src/utils/OneWayWebSocket.ts",
+/**
+ * What to download from upstream's `site` folder. Each `commit` is a release
+ * commit, with its tag alongside. Bump both to resync.
+ */
+const SOURCES = [
+	{
+		directory: "site",
+		commit: "878c09207fe94e49f9396351e38ce9b0e6a87481", // v2.40.4
+		// The modules we import, plus their relative imports.
+		files: [
+			"src/api/api.ts",
+			"src/api/errors.ts",
+			"src/api/typesGenerated.ts",
+			"src/utils/delay.ts",
+			"src/utils/OneWayWebSocket.ts",
+		],
+	},
+	{
+		// The last release with the Tasks API, which 2.38 removed. Delete this
+		// once servers before 2.35, the only ones with a Tasks panel, are
+		// unsupported.
+		directory: "tasks-site",
+		commit: "db7272997acba4bf171ac426bf8c161dffdcccac", // v2.37.15
+		files: ["src/api/typesGenerated.ts"],
+	},
 ];
 
-const contents = await Promise.all(
-	FILES.map(async (file) => {
-		const url = `https://raw.githubusercontent.com/coder/coder/${CODER_COMMIT}/${file}`;
+const downloads = await Promise.all(
+	SOURCES.flatMap(({ directory, commit, files }) =>
+		files.map((file) => ({ directory, commit, file })),
+	).map(async ({ directory, commit, file }) => {
+		const url = `https://raw.githubusercontent.com/coder/coder/${commit}/site/${file}`;
 		const content = await retry(async () => {
 			const response = await fetch(url);
 			// Retrying can't fix a wrong commit or path.
@@ -40,14 +58,18 @@ const contents = await Promise.all(
 		if (content === undefined) {
 			throw new Error(`Not found: ${url}`);
 		}
-		return content;
+		return { target: join(import.meta.dirname, directory, file), content };
 	}),
 );
 
-await rm(join(import.meta.dirname, "site"), { recursive: true, force: true });
-for (const [i, file] of FILES.entries()) {
-	const target = join(import.meta.dirname, file);
-	await mkdir(dirname(target), { recursive: true });
-	await writeFile(target, contents[i]);
+for (const { directory, commit } of SOURCES) {
+	await rm(join(import.meta.dirname, directory), {
+		recursive: true,
+		force: true,
+	});
+	console.log(`Syncing ${directory} from coder/coder ${commit}`);
 }
-console.log(`Synced coder/coder ${CODER_COMMIT}`);
+for (const { target, content } of downloads) {
+	await mkdir(dirname(target), { recursive: true });
+	await writeFile(target, content);
+}

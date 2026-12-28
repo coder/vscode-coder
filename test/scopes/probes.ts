@@ -88,7 +88,7 @@ export const cliProbes: Record<string, Probe> = {
 };
 
 const TASKS_API =
-	"Tasks API, only used on servers before 2.35, which ignore OAuth scopes";
+	"Tasks panel, only used on servers before 2.35, which ignore OAuth scopes";
 
 /** Coder API methods the extension calls that need no probe, with the reason. */
 export const unprobedMethods: Partial<Record<ApiMethod, string>> = {
@@ -97,15 +97,7 @@ export const unprobedMethods: Partial<Record<ApiMethod, string>> = {
 		"No token scope covers dormant workspaces: coder/coder#32192",
 	startWorkspace: TASKS_API,
 	stopWorkspace: TASKS_API,
-	createTask: TASKS_API,
-	deleteTask: TASKS_API,
-	getTask: TASKS_API,
-	getTaskLogs: TASKS_API,
-	getTasks: TASKS_API,
 	getTemplates: TASKS_API,
-	pauseTask: TASKS_API,
-	resumeTask: TASKS_API,
-	sendTaskInput: TASKS_API,
 };
 
 function assertNonEmpty(items: readonly unknown[] | null): void {

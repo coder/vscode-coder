@@ -116,6 +116,7 @@ describe("session app", () => {
 			dashboard_url: "",
 			telemetry: false,
 			workspace_proxy: false,
+			oauth2_provider: false,
 			agent_api_version: "",
 			provisioner_api_version: "",
 			upgrade_message: "",

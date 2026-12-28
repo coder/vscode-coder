@@ -4,13 +4,12 @@
  */
 
 import type { TaskDetails, TaskTemplate } from "@repo/shared";
+import type { Preset, Template } from "coder/site/src/api/typesGenerated";
 import type {
 	Task,
 	TaskLogEntry,
-	Template,
-	Preset,
 	TaskState,
-} from "coder/site/src/api/typesGenerated";
+} from "coder/tasks-site/src/api/typesGenerated";
 
 /**
  * Create a Task with sensible defaults.
@@ -96,6 +95,9 @@ export function template(overrides: Partial<Template> = {}): Template {
 		deprecated: false,
 		deprecation_message: "",
 		disable_module_cache: false,
+		module_cache_disabled_by_deployment: false,
+		allow_workspace_renames: false,
+		browser_only: false,
 		icon: "/icon.svg",
 		default_ttl_ms: 0,
 		activity_bump_ms: 0,

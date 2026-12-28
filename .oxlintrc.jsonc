@@ -18,7 +18,8 @@
 		".vscode-test/**",
 		"test/fixtures/scripts/**",
 		"storybook-static/**",
-		"vendor/coder/site/**"
+		"vendor/coder/site/**",
+		"vendor/coder/tasks-site/**"
 	],
 	"overrides": [
 		{
