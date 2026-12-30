@@ -901,7 +901,7 @@
 		"@vitest/coverage-v8": "^5.1.2",
 		"@vscode/codicons": "catalog:",
 		"@vscode/test-cli": "^0.0.16",
-		"@vscode/test-electron": "^3.1.0",
+		"@vscode/test-electron": "^4.0.0",
 		"@vscode/vsce": "^4.1.1",
 		"babel-plugin-react-compiler": "catalog:",
 		"bufferutil": "^4.3.0",
